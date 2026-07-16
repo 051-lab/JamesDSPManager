@@ -6,16 +6,116 @@
 #include "eel2/numericSys/codelet.h"
 #include "eel2/ns-eel.h"
 #include "../jdsp_header.h"
+
+static void JLimiterResetState(JamesDSPLib *jdsp)
+{
+	JLimiter *limiter = &jdsp->limiter;
+	limiter->envOverThreshold = limiter->threshold;
+	limiter->delayIndex = 0;
+	limiter->holdSamples = 0;
+	limiter->lookaheadSamples = (unsigned int)lround((double)jdsp->fs / 1000.0);
+	if (limiter->lookaheadSamples < 1)
+		limiter->lookaheadSamples = 1;
+	if (limiter->lookaheadSamples > JLIMITER_MAX_LOOKAHEAD_SAMPLES)
+		limiter->lookaheadSamples = JLIMITER_MAX_LOOKAHEAD_SAMPLES;
+	memset(limiter->delay, 0, sizeof(limiter->delay));
+	oversample_makeSmp(&limiter->truePeakSampler[0], JLIMITER_OVERSAMPLE_FACTOR);
+	oversample_makeSmp(&limiter->truePeakSampler[1], JLIMITER_OVERSAMPLE_FACTOR);
+}
+
 void JLimiterSetCoefficients(JamesDSPLib *jdsp, double thresholddB, double msRelease)
 {
+	if (!isfinite(thresholddB) || !isfinite(msRelease))
+		return;
+	if (thresholddB < -60.0)
+		thresholddB = -60.0;
+	if (thresholddB > -0.1)
+		thresholddB = -0.1;
 	if (msRelease < 1.5)
 		msRelease = 1.5;
+	if (msRelease > 500.0)
+		msRelease = 500.0;
+	jdsp->limiter.releaseMs = (float)msRelease;
 	jdsp->limiter.relCoef = (float)exp(-1000.0 / (msRelease * round((double)jdsp->fs)));
 	jdsp->limiter.threshold = (float)pow(10.0, thresholddB / 20.0);
 }
 void JLimiterInit(JamesDSPLib *jdsp)
 {
-	jdsp->limiter.envOverThreshold = 0.0f;
+	jdsp->limiter.enabled = 1;
+	jdsp->limiter.threshold = 1.0f;
+	jdsp->limiter.releaseMs = 100.0f;
+	JLimiterSetCoefficients(jdsp, 0.0, jdsp->limiter.releaseMs);
+	JLimiterResetState(jdsp);
+}
+void JLimiterRefreshSampleRate(JamesDSPLib *jdsp)
+{
+	double thresholdDb = 20.0 * log10((double)jdsp->limiter.threshold);
+	JLimiterSetCoefficients(jdsp, thresholdDb, jdsp->limiter.releaseMs);
+	JLimiterResetState(jdsp);
+}
+void JLimiterSetEnabled(JamesDSPLib *jdsp, int enabled)
+{
+	enabled = enabled != 0;
+	if (jdsp->limiter.enabled == enabled)
+		return;
+	jdsp->limiter.enabled = enabled;
+	JLimiterResetState(jdsp);
+}
+void JLimiterProcess(JamesDSPLib *jdsp, size_t n)
+{
+	JLimiter *limiter = &jdsp->limiter;
+	if (!limiter->enabled)
+	{
+		for (size_t i = 0; i < n; i++)
+		{
+			jdsp->tmpBuffer[0][i] *= jdsp->postGain;
+			jdsp->tmpBuffer[1][i] *= jdsp->postGain;
+		}
+		return;
+	}
+
+	float upsampled[2][JLIMITER_OVERSAMPLE_FACTOR];
+	for (size_t i = 0; i < n; i++)
+	{
+		float xL = jdsp->tmpBuffer[0][i] * jdsp->postGain;
+		float xR = jdsp->tmpBuffer[1][i] * jdsp->postGain;
+		if (!isfinite(xL)) xL = 0.0f;
+		if (!isfinite(xR)) xR = 0.0f;
+
+		oversample_stepupSmp(&limiter->truePeakSampler[0], xL, upsampled[0]);
+		oversample_stepupSmp(&limiter->truePeakSampler[1], xR, upsampled[1]);
+		float peak = fmaxf(fabsf(xL), fabsf(xR));
+		for (int phase = 0; phase < JLIMITER_OVERSAMPLE_FACTOR; phase++)
+			peak = fmaxf(peak, fmaxf(fabsf(upsampled[0][phase]), fabsf(upsampled[1][phase])));
+		if (peak < limiter->threshold)
+			peak = limiter->threshold;
+
+		if (peak >= limiter->envOverThreshold)
+		{
+			limiter->envOverThreshold = peak;
+			limiter->holdSamples = limiter->lookaheadSamples;
+		}
+		else if (limiter->holdSamples > 0)
+		{
+			limiter->holdSamples--;
+		}
+		else
+		{
+			limiter->envOverThreshold = peak + limiter->relCoef *
+				(limiter->envOverThreshold - peak);
+		}
+
+		const unsigned int delayIndex = limiter->delayIndex;
+		float delayedL = limiter->delay[0][delayIndex];
+		float delayedR = limiter->delay[1][delayIndex];
+		limiter->delay[0][delayIndex] = xL;
+		limiter->delay[1][delayIndex] = xR;
+		limiter->delayIndex = (delayIndex + 1) % limiter->lookaheadSamples;
+
+		float gain = limiter->threshold / limiter->envOverThreshold;
+		jdsp->tmpBuffer[0][i] = delayedL * gain;
+		jdsp->tmpBuffer[1][i] = delayedR * gain;
+	}
 }
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
