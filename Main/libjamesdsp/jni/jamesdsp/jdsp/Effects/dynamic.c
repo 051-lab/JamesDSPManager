@@ -79,8 +79,8 @@ void JLimiterProcess(JamesDSPLib *jdsp, size_t n)
 	{
 		float xL = jdsp->tmpBuffer[0][i] * jdsp->postGain;
 		float xR = jdsp->tmpBuffer[1][i] * jdsp->postGain;
-		if (!isfinite(xL)) xL = 0.0f;
-		if (!isfinite(xR)) xR = 0.0f;
+		if (!isfinite(xL) || fabsf(xL) < FLT_MIN) xL = 0.0f;
+		if (!isfinite(xR) || fabsf(xR) < FLT_MIN) xR = 0.0f;
 
 		oversample_stepupSmp(&limiter->truePeakSampler[0], xL, upsampled[0]);
 		oversample_stepupSmp(&limiter->truePeakSampler[1], xR, upsampled[1]);

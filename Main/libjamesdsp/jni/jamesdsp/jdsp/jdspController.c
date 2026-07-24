@@ -815,8 +815,8 @@ void pfloat32(JamesDSPLib *jdsp, float *x1, float *x2, float *y1, float *y2, siz
 		JamesDSPSetBlockSize(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		jdsp->tmpBuffer[0][i] = x1[i];
-		jdsp->tmpBuffer[1][i] = x2[i];
+		jdsp->tmpBuffer[0][i] = isfinite(x1[i]) && fabsf(x1[i]) >= FLT_MIN ? x1[i] : 0.0f;
+		jdsp->tmpBuffer[1][i] = isfinite(x2[i]) && fabsf(x2[i]) >= FLT_MIN ? x2[i] : 0.0f;
 	}
 	if (jdsp->enableASRC)
 	{
@@ -838,8 +838,10 @@ void pfloat32Multiplexed(JamesDSPLib *jdsp, float *x, float *y, size_t n)
 		JamesDSPSetBlockSize(jdsp, n);
 	for (size_t i = 0; i < n; i++)
 	{
-		jdsp->tmpBuffer[0][i] = x[i << 1];
-		jdsp->tmpBuffer[1][i] = x[(i << 1) + 1];
+		const float left = x[i << 1];
+		const float right = x[(i << 1) + 1];
+		jdsp->tmpBuffer[0][i] = isfinite(left) && fabsf(left) >= FLT_MIN ? left : 0.0f;
+		jdsp->tmpBuffer[1][i] = isfinite(right) && fabsf(right) >= FLT_MIN ? right : 0.0f;
 	}
 	if (jdsp->enableASRC)
 	{
@@ -1084,9 +1086,16 @@ int JamesDSPGetMutexStatus(JamesDSPLib *jdsp)
 {
 	return jdsp->isMutexSuccess;
 }
+void JamesDSPSetDirectSampleRate(JamesDSPLib *jdsp, int direct)
+{
+	jdsp->directSampleRate = direct != 0;
+}
 void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh)
 {
-	if (jdsp->trueSampleRate == new_sample_rate)
+	const int shouldEnableASRC = !jdsp->directSampleRate &&
+		(new_sample_rate < 44100.0f || new_sample_rate > 48000.0f);
+	if (jdsp->trueSampleRate == new_sample_rate &&
+		jdsp->enableASRC == shouldEnableASRC && !forceRefresh)
 		return;
 	jdsp->trueSampleRate = new_sample_rate;
 	jdsp_lock(jdsp);
@@ -1097,7 +1106,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 	}
 	const unsigned int asrc_taps = 32;
 	char isminphase = 1;
-	if (new_sample_rate < 44100.0f || new_sample_rate > 48000.0f)
+	if (shouldEnableASRC)
 	{
 		jdsp->enableASRC = 1;
 		int roundedRate = (int)(new_sample_rate);

@@ -31,7 +31,7 @@ extern void LLdiscreteHartleyFloat(float *A, const int nPoints, const float *sin
 extern double randXorshift(uint64_t s[2]);
 // Misc end
 #define JLIMITER_OVERSAMPLE_FACTOR (4)
-#define JLIMITER_MAX_LOOKAHEAD_SAMPLES (64)
+#define JLIMITER_MAX_LOOKAHEAD_SAMPLES (96)
 typedef struct
 {
 	float threshold;
@@ -513,6 +513,7 @@ typedef struct dspsys
 {
 	// Sys var
 	char enableASRC;
+	char directSampleRate;
 	IntegerASRCHandler asrc[2];
 	float trueSampleRate, fs;
 	// Effect
@@ -598,6 +599,7 @@ extern void JamesDSPFree(JamesDSPLib *jdsp);
 extern void JamesDSPInit(JamesDSPLib *jdsp, int blockSizeMax, float sample_rate);
 extern void JamesDSPSetPostGain(JamesDSPLib *jdsp, double pGaindB);
 extern int JamesDSPGetMutexStatus(JamesDSPLib *jdsp);
+extern void JamesDSPSetDirectSampleRate(JamesDSPLib *jdsp, int direct);
 extern void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRefresh);
 extern int selectConvPartitions(JamesDSPLib *jdsp, unsigned int impulseLengthActual, unsigned int *seg2Len);
 // Limiter
