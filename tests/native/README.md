@@ -66,7 +66,7 @@ The POSIX processing mutex supports recursive ownership because controller
 refresh calls effect helpers that acquire it again; this remains mutex-based
 processing. The existing Windows critical-section shim is left intact.
 An unchanged non-forced rate is a no-op; refreshing a disabled loaded program
-preserves disable/active flags. The helper rejects non-positive/non-finite rates
+preserves the disabled state. The helper rejects non-positive/non-finite rates
 before mutating LiveProg; this does not certify validation of every controller
 format input. Device and effective rates remain distinct when ASRC is enabled.
 
@@ -84,3 +84,16 @@ parameter/rate corpus through its operation adapter, prove four-slot behavior,
 or certify lock-free processing, publication/retirement, compiler-global
 serialization, production capacity, sample nonfinite accounting, Windows/MSVC,
 platform devices, or listening quality. Consumers remain unadopted.
+
+
+## Owned program API
+
+`Effects/liveprogBank.h` exposes copied observations and privately owned programs.
+The maintained host configures one slot and uses its existing processing mutex.
+Callers must exclude control from processing, stop processing before destruction,
+and serialize VM creation/compilation/destruction across banks pending the shared
+compiler policy. The bank processes only the explicitly requested slot; stereo
+storage and capacity are caller preconditions. This synchronous ownership step
+provides no publication, retirement or independent-engine concurrency guarantee.
+`owned_instance` exercises replacement, arguments and constructor unwind under
+ASan; `bank_header_syntax` compiles the public interface as ISO C11.

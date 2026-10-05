@@ -408,22 +408,7 @@ typedef struct
 	float diffStates[5];
 	float mix, minusMix, gain;
 } stereoEnhancement;
-typedef enum
-{
-    LIVEPROG_PARAMETER_REJECTED = 0,
-    LIVEPROG_PARAMETER_APPLIED = 1,
-    LIVEPROG_PARAMETER_RELOAD_REQUIRED = 2
-} LiveProgParameterResult;
-typedef struct LiveProgParameterOverride LiveProgParameterOverride;
-typedef struct
-{
-    LiveProgParameterOverride *hostOverrides;
-	NSEEL_VMCTX vm;
-	NSEEL_CODEHANDLE codehandleInit, codehandleSlider, codehandleBlock, codehandleProcess;
-	float *vmFs, *samplesBlock, *input1, *input2;
-	int compileSucessfully;
-    int active;
-} LiveProg;
+#include "Effects/liveprogBank.h"
 typedef struct
 {
 	double b0, b1, b2, a1, a2;
@@ -560,7 +545,7 @@ typedef struct dspsys
 	Convolver1D conv;
 	// Live programmable effect
 	int liveprogEnabled;
-	LiveProg eel;
+	LiveProgBank *liveprogBank;
 	// Arbitrary magnitude response
 	int arbitraryMagEnabled, arbMagForceRefresh;
 	arbitraryMagnitude arbMag;

@@ -6,7 +6,7 @@ int probe_fixture_init(JamesDSPLib *dsp, float rate) {
     dsp->isMutexSuccess = 1;
     dsp->fs = dsp->trueSampleRate = rate;
     LiveProgConstructor(dsp);
-    if (!dsp->eel.vm) { pthread_mutex_destroy(&dsp->m_in_processing); return 0; }
+    if (!dsp->liveprogBank) { pthread_mutex_destroy(&dsp->m_in_processing); return 0; }
     return 1;
 }
 int probe_fixture_prepare(JamesDSPLib *dsp, size_t capacity) {
@@ -25,14 +25,11 @@ void probe_fixture_destroy(JamesDSPLib *dsp) {
     free(dsp->tmpBuffer[0]); free(dsp->tmpBuffer[1]);
     pthread_mutex_destroy(&dsp->m_in_processing);
 }
-typedef struct { const char *name; float *output; int found; } Observation;
-static int32_t observe(const char *name, float *value, void *opaque) {
-    Observation *o = opaque;
-    if (!strcmp(name, o->name)) { *o->output = *value; o->found = 1; return 0; }
-    return 1;
-}
 int probe_observe_variable(JamesDSPLib *dsp, const char *name, float *value) {
-    Observation o = {name, value, 0};
-    NSEEL_VM_enumallvars(dsp->eel.vm, observe, &o);
-    return o.found;
+    return LiveProgBankGetVariable(dsp->liveprogBank,0,name,value);
+}
+LiveProgSlotInfo probe_slot_info(JamesDSPLib *dsp) {
+    LiveProgSlotInfo info;
+    PROBE_REQUIRE(LiveProgBankGetSlotInfo(dsp->liveprogBank,0,&info));
+    return info;
 }

@@ -8,4 +8,5 @@ int probe_fixture_init(JamesDSPLib *dsp, float rate);
 int probe_fixture_prepare(JamesDSPLib *dsp, size_t capacity);
 void probe_fixture_destroy(JamesDSPLib *dsp);
 int probe_observe_variable(JamesDSPLib *dsp, const char *name, float *value);
+LiveProgSlotInfo probe_slot_info(JamesDSPLib *dsp);
 #endif

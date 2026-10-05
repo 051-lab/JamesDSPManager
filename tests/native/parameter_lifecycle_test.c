@@ -9,12 +9,7 @@ static float value(JamesDSPLib *d, const char *name) {
     float v; PROBE_REQUIRE(probe_observe_variable(d,name,&v)); return v;
 }
 static void near(float actual,float expected) { PROBE_REQUIRE(fabsf(actual-expected)<1e-5f); }
-static int32_t count_var(const char *name,float *v,void *ctx) {
-    (void)name; (void)v; ++*(int *)ctx; return 1;
-}
-static int count(JamesDSPLib *d) {
-    int n=0; NSEEL_VM_enumallvars(d->eel.vm,count_var,&n); return n;
-}
+static size_t count(JamesDSPLib *d) { return probe_slot_info(d).variableCount; }
 static void init(JamesDSPLib *d,char *source) {
     PROBE_REQUIRE(probe_fixture_init(d,48000)); load(d,source);
     PROBE_REQUIRE(probe_fixture_prepare(d,77)); LiveProgEnable(d);
@@ -46,27 +41,27 @@ static void test_legacy_reload_required(void) {
     PROBE_REQUIRE(LiveProgSetVariable(&d,"gain",.5f)==0);
     near(value(&d,"gain"),1); output(&d,.2f,-.4f);
     PROBE_REQUIRE(LiveProgSetParameter(&d,"missing",.5f)==LIVEPROG_PARAMETER_REJECTED);
-    PROBE_REQUIRE(!d.eel.hostOverrides); probe_fixture_destroy(&d);
+    PROBE_REQUIRE(!probe_slot_info(&d).overrideCount); probe_fixture_destroy(&d);
 }
 static void test_rejection_no_mutation(void) {
-    JamesDSPLib d; init(&d,enhanced); int before=count(&d);
+    JamesDSPLib d; init(&d,enhanced); size_t before=count(&d);
     const char *names[]={NULL,"","1gain","gain!","missing","SRATE","SamplesBlock","SPL0","spl1"};
-    float rate=*d.eel.vmFs,block=*d.eel.samplesBlock,left=*d.eel.input1,right=*d.eel.input2;
+    float rate=value(&d,"srate"),block=value(&d,"samplesblock"),left=value(&d,"spl0"),right=value(&d,"spl1");
     for(size_t i=0;i<sizeof(names)/sizeof(names[0]);++i) {
         PROBE_REQUIRE(LiveProgSetParameter(&d,names[i],.75f)==LIVEPROG_PARAMETER_REJECTED);
         PROBE_REQUIRE(count(&d)==before); near(value(&d,"gain"),.5f);
     }
     float invalid[]={NAN,INFINITY,-INFINITY};
     for(size_t i=0;i<3;++i) PROBE_REQUIRE(LiveProgSetParameter(&d,"gain",invalid[i])==LIVEPROG_PARAMETER_REJECTED);
-    PROBE_REQUIRE(count(&d)==before && !d.eel.hostOverrides);
-    near(value(&d,"gain"),.5f); near(*d.eel.vmFs,rate); near(*d.eel.samplesBlock,block);
-    near(*d.eel.input1,left); near(*d.eel.input2,right); probe_fixture_destroy(&d);
+    PROBE_REQUIRE(count(&d)==before && !probe_slot_info(&d).overrideCount);
+    near(value(&d,"gain"),.5f); near(value(&d,"srate"),rate); near(value(&d,"samplesblock"),block);
+    near(value(&d,"spl0"),left); near(value(&d,"spl1"),right); probe_fixture_destroy(&d);
 }
 static void test_override_allocation_failure(void) {
     JamesDSPLib d; init(&d,enhanced); LiveProgFailNextOverrideAllocationForTests();
     PROBE_REQUIRE(LiveProgSetParameter(&d,"gain",.75f)==LIVEPROG_PARAMETER_REJECTED);
     near(value(&d,"gain"),.5f); near(value(&d,"derived"),1);
-    PROBE_REQUIRE(!d.eel.hostOverrides); probe_fixture_destroy(&d);
+    PROBE_REQUIRE(!probe_slot_info(&d).overrideCount); probe_fixture_destroy(&d);
 }
 static void test_replacement_override_lifetime(void) {
     for(int i=0;i<50;++i) {
@@ -76,10 +71,10 @@ static void test_replacement_override_lifetime(void) {
         PROBE_REQUIRE(LiveProgStringParser(&d,invalid,error,sizeof(error))<0);
         PROBE_REQUIRE(error[0] != 0);
         near(value(&d,"gain"),.75f); output(&d,.15f,-.30f);
-        PROBE_REQUIRE(d.eel.hostOverrides);
+        PROBE_REQUIRE(probe_slot_info(&d).overrideCount);
         char replacement[]="@init\ngain=.25;\n@slider\nderived=gain*2;\n@sample\nspl0*=gain; spl1*=gain;";
         load(&d,replacement); near(value(&d,"gain"),.25f); output(&d,.05f,-.10f);
-        PROBE_REQUIRE(!d.eel.hostOverrides); probe_fixture_destroy(&d);
+        PROBE_REQUIRE(!probe_slot_info(&d).overrideCount); probe_fixture_destroy(&d);
     }
 }
 int main(void) {

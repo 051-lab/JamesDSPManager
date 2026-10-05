@@ -50,9 +50,9 @@ static void test_invalid_rate_preserves_state(void) {
     probe_fixture_destroy(&d);
 }
 static void test_disabled_loaded_refresh(void) {
-    JamesDSPLib d; init(&d); LiveProgDisable(&d); d.eel.active=0;
+    JamesDSPLib d; init(&d); LiveProgDisable(&d);
     PROBE_REQUIRE(refresh(&d,44100,0)); near(value(&d,"rate_gain"),.459375f);
-    PROBE_REQUIRE(!d.liveprogEnabled && !d.eel.active); probe_fixture_destroy(&d);
+    PROBE_REQUIRE(!d.liveprogEnabled && !probe_slot_info(&d).enabled); probe_fixture_destroy(&d);
 }
 static void test_replacement_refresh(void) {
     JamesDSPLib d; init(&d);
