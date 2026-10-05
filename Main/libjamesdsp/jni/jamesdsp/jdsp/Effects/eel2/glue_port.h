@@ -422,13 +422,13 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
   char *iptr = (char*)cp;
   char *stackptr=__stack + EEL_BC_STACKSIZE;
   float *p1 = NULL, *p2 = NULL, *p3 = NULL, *wtp = (float*)bp;
-#define fp_top (_fpstacktop[0])
-#define fp_top2 (_fpstacktop[-1])
-#define fp_push(x) *++_fpstacktop=(x)
-#define fp_pop() (*_fpstacktop--)
+#define fp_top (fpstack[_fpstacktop])
+#define fp_top2 (fpstack[_fpstacktop - 1])
+#define fp_push(x) fpstack[++_fpstacktop]=(x)
+#define fp_pop() (fpstack[_fpstacktop--])
 #define fp_rewind(x) (_fpstacktop -= (x))
   float fpstack[GLUE_MAX_FPSTACK_SIZE];
-  float *_fpstacktop=fpstack-1;
+  int32_t _fpstacktop=-1;
   for (;;)
   {
     EEL_BC_TYPE inst = eel_bc_read_opcode(iptr);

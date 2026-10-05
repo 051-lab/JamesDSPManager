@@ -5,8 +5,8 @@
 void StereoEnhancementRefresh(JamesDSPLib *jdsp)
 {
   jdsp_lock(jdsp);
-	WarpedPFB *subband0 = (WarpedPFB *)jdsp->sterEnh.subband[0];
-	WarpedPFB *subband1 = (WarpedPFB *)jdsp->sterEnh.subband[1];
+	WarpedPFB *subband0 = (WarpedPFB *)jdsp->sterEnh.subband[0].bytes;
+	WarpedPFB *subband1 = (WarpedPFB *)jdsp->sterEnh.subband[1].bytes;
 	initWarpedPFB(subband0, jdsp->fs, 5, 2);
 	assignPtrWarpedPFB(subband1, 5, 2);
 	float ms = 1.2f; // 1.2 ms
@@ -43,8 +43,8 @@ void StereoEnhancementDisable(JamesDSPLib *jdsp)
 void StereoEnhancementProcess(JamesDSPLib *jdsp, size_t n)
 {
 	stereoEnhancement *snh = &jdsp->sterEnh;
-	WarpedPFB *subband0 = (WarpedPFB *)snh->subband[0];
-	WarpedPFB *subband1 = (WarpedPFB *)snh->subband[1];
+	WarpedPFB *subband0 = (WarpedPFB *)snh->subband[0].bytes;
+	WarpedPFB *subband1 = (WarpedPFB *)snh->subband[1].bytes;
 	unsigned int *samplingPeriod = subband0->decimationCounter;
 	unsigned int *Sk = subband0->Sk;
 	float *bandLeft = subband0->subbandData;

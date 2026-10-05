@@ -20,3 +20,9 @@ CTest expects only this deliberate nonzero exit, never sanitizer recovery.
 Initial source: a577e4df2a30828da8c38bb8ada54bdbd894d09c (JamesDSPManager).
 Build output records the compiler and CMake flags; package reports record source
 revision and scope. No consumer adopts this candidate automatically.
+
+Embedded stereo filterbank storage has aligned headers and channel stride. This
+changes the internal JamesDSPLib layout: consumers must rebuild against matching
+headers when they eventually adopt it. EEL numeric filterbank functions that cast
+user RAM to WarpedPFB remain a separate gate; arbitrary RAM offsets and the
+secondary-channel convention are not certified or changed here.

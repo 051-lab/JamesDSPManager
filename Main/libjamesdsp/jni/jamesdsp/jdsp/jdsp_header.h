@@ -394,9 +394,15 @@ typedef enum
 } sf_reverb_preset;
 extern void sf_advancereverb(sf_reverb_state_st *rv, int rate, int oversamplefactor, float ertolate, float erefwet, float dry, float ereffactor, float erefwidth, float width, float wet, float wander, float bassb, float spin, float inputlpf, float basslpf, float damplpf, float outputlpf, float rt60, float delay);
 
+/* Both header alignment and array stride must accommodate WarpedPFB. */
+typedef union
+{
+    WarpedPFB alignment;
+    unsigned char bytes[getMemSizeWarpedPFB(5, 2)];
+} JDSPWarpedPFBStorage;
 typedef struct
 {
-	char subband[2][getMemSizeWarpedPFB(5, 2)];
+	JDSPWarpedPFBStorage subband[2];
 	float emaAlpha[5];
 	float sumStates[5];
 	float diffStates[5];
