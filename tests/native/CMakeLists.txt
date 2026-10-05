@@ -123,3 +123,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(runtime_header_syntax PRIVATE -pedantic-errors)
 endif()
 add_test(NAME runtime_header_syntax COMMAND runtime_header_syntax)
+
+add_executable(runtime_controls runtime_controls_test.c)
+target_link_libraries(runtime_controls PRIVATE jdsp_core_test_hooks)
+add_test(NAME runtime_controls COMMAND runtime_controls)
+set_tests_properties(runtime_controls PROPERTIES TIMEOUT 120)

@@ -377,7 +377,7 @@ static float *LiveProgExistingVariable(LiveProg *pg, const char *name)
     return lookup.value;
 }
 
-LiveProgParameterResult LiveProgBankSetParameter(LiveProgBank *bank, unsigned int slot, const char *name, float value)
+static LiveProgParameterResult LiveProgParameterTarget(LiveProgBank *bank, unsigned int slot, const char *name, float value, float **target)
 {
     if (!bank || slot >= bank->slotCount || !name || !*name || !isfinite(value))
         return LIVEPROG_PARAMETER_REJECTED;
@@ -394,14 +394,25 @@ LiveProgParameterResult LiveProgBankSetParameter(LiveProgBank *bank, unsigned in
     LiveProg *pg = &bank->slots[slot];
     /* Enumeration provides case-insensitive lookup without registering names. */
     float *variable = pg->vm && pg->compileSucessfully ? LiveProgExistingVariable(pg, name) : 0;
+    if (!variable) return LIVEPROG_PARAMETER_REJECTED;
+    if (!pg->codehandleSlider) return LIVEPROG_PARAMETER_RELOAD_REQUIRED;
+    if (target) *target = variable;
+    return LIVEPROG_PARAMETER_APPLIED;
+}
+
+LiveProgParameterResult LiveProgBankCheckParameter(LiveProgBank *bank, unsigned int slot, const char *name, float value)
+{
+    return LiveProgParameterTarget(bank, slot, name, value, NULL);
+}
+
+LiveProgParameterResult LiveProgBankSetParameter(LiveProgBank *bank, unsigned int slot, const char *name, float value)
+{
+    float *variable = NULL;
+    LiveProgParameterResult checked = LiveProgParameterTarget(bank, slot, name, value, &variable);
+    if (checked != LIVEPROG_PARAMETER_APPLIED) return checked;
+    LiveProg *pg = &bank->slots[slot];
+    const size_t nameLength = strlen(name);
     LiveProgParameterResult result = LIVEPROG_PARAMETER_REJECTED;
-    if (!variable)
-        goto done;
-    if (!pg->codehandleSlider)
-    {
-        result = LIVEPROG_PARAMETER_RELOAD_REQUIRED;
-        goto done;
-    }
     LiveProgParameterOverride *node = pg->hostOverrides;
     while (node && stricmp(node->name, name))
         node = node->next;

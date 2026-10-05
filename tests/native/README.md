@@ -161,3 +161,12 @@ callers provide valid storage for that prefix. Valid disabled/unloaded slots
 bypass unchanged. Failed acquisition receives no buffers; adapters must define
 fallback audio before adoption. This facade boundary does not certify production
 capacity/nonfinite corpus cases, whole effect callbacks or platform integrations.
+
+Runtime live controls use the same admission boundary as publication: retry BUSY
+on the serialized control owner after the whole-bank processing lease finishes.
+Parameter APPLIED advances the candidate revision; rejected/legacy reload-required
+outcomes do not. No-op enabled/identical nonforced format changes also retain it.
+Rate changes and forced refresh use init -> restore overrides -> slider for every
+loaded slot, including disabled slots. Capacity-only changes preserve history.
+Every effective change rejects revision overflow before mutation. Control-side
+EEL execution excludes new leases; it is not a whole-interpreter latency guarantee.

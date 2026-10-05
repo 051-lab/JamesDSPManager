@@ -9,6 +9,9 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
 void LiveProgProgramDestroy(LiveProgPreparedProgram *program);
 int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,
     LiveProgPreparedProgram *program);
+/* Nonmutating shared validation used to reserve a runtime revision first. */
+LiveProgParameterResult LiveProgBankCheckParameter(LiveProgBank *bank,unsigned int slot,
+    const char *name,float value);
 #ifdef JDSP_TEST_HOOKS
 void LiveProgProgramFailAfterSectionsForTests(unsigned int completed);
 #endif

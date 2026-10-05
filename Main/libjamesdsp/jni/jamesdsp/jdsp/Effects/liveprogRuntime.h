@@ -51,7 +51,17 @@ LiveProgRuntimeResult LiveProgRuntimeGetInfo(LiveProgRuntime *runtime,LiveProgRu
 LiveProgRuntimeResult LiveProgRuntimeGetSlotInfo(LiveProgRuntime *runtime,unsigned int slot,LiveProgSlotInfo *info);
 LiveProgRuntimeResult LiveProgRuntimeGetVariable(LiveProgRuntime *runtime,unsigned int slot,const char *name,float *value);
 LiveProgRuntimeResult LiveProgRuntimeSetEnabled(LiveProgRuntime *runtime,unsigned int slot,int enabled);
+/* APPLIED advances revision; RELOAD_REQUIRED and rejected values do not.
+ * BUSY/CLOSED and revision overflow leave the optional outcome untouched. */
+LiveProgRuntimeResult LiveProgRuntimeSetParameter(LiveProgRuntime *runtime,unsigned int slot,
+    const char *name,float value,LiveProgParameterResult *outcome);
+/* Rate/force reruns init -> overrides -> slider on loaded slots. Capacity-only
+ * retains history. Identical nonforced format is a no-op. Control execution
+ * denies new processing admission; hosts retry BUSY outside their callback. */
+LiveProgRuntimeResult LiveProgRuntimeConfigure(LiveProgRuntime *runtime,
+    const LiveProgRuntimeFormat *format,int force);
 #ifdef JDSP_TEST_HOOKS
+LiveProgRuntimeResult LiveProgRuntimeSetRevisionForTests(LiveProgRuntime *runtime,uint64_t revision);
 void LiveProgRuntimeFailNextCandidateAllocationForTests(void);
 #endif
 #ifdef __cplusplus

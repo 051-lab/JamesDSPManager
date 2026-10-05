@@ -191,3 +191,41 @@ LiveProgRuntimeResult LiveProgRuntimeSetEnabled(LiveProgRuntime *r,unsigned int 
     }
     controlLeave(r);return result;
 }
+
+LiveProgRuntimeResult LiveProgRuntimeSetParameter(LiveProgRuntime *r,unsigned int slot,const char *name,float value,LiveProgParameterResult *outcome)
+{
+    if(!r || slot>=r->slots || !name) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    LiveProgParameterResult checked=LiveProgBankCheckParameter(r->bank,slot,name,value);
+    if(checked==LIVEPROG_PARAMETER_APPLIED && r->revision==UINT64_MAX) result=LIVEPROG_RUNTIME_REJECTED;
+    else {
+        LiveProgParameterResult applied=checked==LIVEPROG_PARAMETER_APPLIED ? LiveProgBankSetParameter(r->bank,slot,name,value) : checked;
+        if(outcome) *outcome=applied;
+        if(applied==LIVEPROG_PARAMETER_APPLIED) r->revision++;
+        if(applied==LIVEPROG_PARAMETER_REJECTED) result=LIVEPROG_RUNTIME_REJECTED;
+    }
+    controlLeave(r);return result;
+}
+LiveProgRuntimeResult LiveProgRuntimeConfigure(LiveProgRuntime *r,const LiveProgRuntimeFormat *format,int force)
+{
+    if(!r || !validFormat(format)) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    int rateChanged=r->format.effectiveRate!=format->effectiveRate;
+    int changed=rateChanged || r->format.frameCapacity!=format->frameCapacity || r->format.channels!=format->channels;
+    if(changed || force) {
+        if(r->revision==UINT64_MAX) result=LIVEPROG_RUNTIME_REJECTED;
+        else {
+            if(rateChanged || force) LiveProgBankRefreshRate(r->bank,format->effectiveRate,force);
+            r->format=*format;r->revision++;
+        }
+    }
+    controlLeave(r);return result;
+}
+#ifdef JDSP_TEST_HOOKS
+LiveProgRuntimeResult LiveProgRuntimeSetRevisionForTests(LiveProgRuntime *r,uint64_t revision)
+{
+    if(!r || !revision) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    r->revision=revision;controlLeave(r);return LIVEPROG_RUNTIME_OK;
+}
+#endif
