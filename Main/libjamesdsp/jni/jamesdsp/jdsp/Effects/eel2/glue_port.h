@@ -1,8 +1,9 @@
 #ifndef _EEL_GLUE_PORTABLE_H_
 #define _EEL_GLUE_PORTABLE_H_
+#include "eel_bytecode_access.h"
 #define DECL_ASMFUNC(x) 
 #define GLUE_JMP_TYPE int32_t
-#define GLUE_JMP_SET_OFFSET(endOfInstruction,offset) (((GLUE_JMP_TYPE *)(endOfInstruction))[-1] = (offset))
+#define GLUE_JMP_SET_OFFSET(endOfInstruction,offset) eel_bc_write_i32((char *)(endOfInstruction) - sizeof(GLUE_JMP_TYPE), (offset))
 #define GLUE_HAS_FXCH 
 #define GLUE_MAX_FPSTACK_SIZE 64
 #define BIF_FPSTACKUSE(x) (0) // fp stack is not used within functions
@@ -146,14 +147,14 @@ static void GLUE_MOV_PX_DIRECTVALUE_GEN(void *b, INT_PTR v, int32_t wv)
     EEL_BC_MOV_P2_DV,
     EEL_BC_MOV_P3_DV,
   };
-  *(EEL_BC_TYPE *)b = tab[wv+1];
-  *(INT_PTR *) ((char *)b + sizeof(EEL_BC_TYPE)) = v;
+  eel_bc_write_opcode(b, tab[wv+1]);
+  eel_bc_write_intptr((char *)b + sizeof(EEL_BC_TYPE), v);
 }
 static int32_t GLUE_RESET_WTP(unsigned char *out, void *ptr)
 {
   BC_DECL(_RESET_WTP)
   if (out) memcpy(out,&GLUE__RESET_WTP,sizeof(GLUE__RESET_WTP));
-  if (out) *(void **) (out+sizeof(GLUE__RESET_WTP)) = ptr;
+  if (out) eel_bc_write_void_ptr(out+sizeof(GLUE__RESET_WTP), ptr);
   return sizeof(GLUE__RESET_WTP) + sizeof(void *);
 }
 #define GLUE_POP_PX_SIZE sizeof(EEL_BC_TYPE)
@@ -164,7 +165,7 @@ static void GLUE_POP_PX(void *b, int32_t wv)
     EEL_BC_POP_P2,
     EEL_BC_POP_P3,
   };
-  *(EEL_BC_TYPE *)b = tab[wv];
+  eel_bc_write_opcode(b, tab[wv]);
 }
 #define GLUE_SET_PX_FROM_P1_SIZE sizeof(EEL_BC_TYPE)
 static void GLUE_SET_PX_FROM_P1(void *b, int32_t wv)
@@ -174,19 +175,19 @@ static void GLUE_SET_PX_FROM_P1(void *b, int32_t wv)
     EEL_BC_SET_P2_FROM_P1,
     EEL_BC_SET_P3_FROM_P1,
   };
-  *(EEL_BC_TYPE *)b = tab[wv];
+  eel_bc_write_opcode(b, tab[wv]);
 }
 #define GLUE_MOVE_STACK_SIZE (sizeof(EEL_BC_TYPE) + sizeof(int32_t))
 static void GLUE_MOVE_STACK(void *b, int32_t amt)
 {
-  *(EEL_BC_TYPE *)b = EEL_BC_MOVE_STACK;
-  *(int32_t *)(((EEL_BC_TYPE *)b)+1) = amt;
+  eel_bc_write_opcode(b, EEL_BC_MOVE_STACK);
+  eel_bc_write_i32((char *)b + sizeof(EEL_BC_TYPE), amt);
 }
 #define GLUE_STORE_P1_TO_STACK_AT_OFFS_SIZE (sizeof(EEL_BC_TYPE) + sizeof(int32_t))
 static void GLUE_STORE_P1_TO_STACK_AT_OFFS(void *b, int32_t offs)
 {
-  *(EEL_BC_TYPE *)b = EEL_BC_STORE_P1_TO_STACK_AT_OFFS;
-  *(int32_t *)(((EEL_BC_TYPE *)b)+1) = offs;
+  eel_bc_write_opcode(b, EEL_BC_STORE_P1_TO_STACK_AT_OFFS);
+  eel_bc_write_i32((char *)b + sizeof(EEL_BC_TYPE), offs);
 }
 #define GLUE_MOVE_PX_STACKPTR_SIZE sizeof(EEL_BC_TYPE)
 static void GLUE_MOVE_PX_STACKPTR_GEN(void *b, int32_t wv)
@@ -196,14 +197,14 @@ static void GLUE_MOVE_PX_STACKPTR_GEN(void *b, int32_t wv)
     EEL_BC_MOVE_STACKPTR_TO_P2,
     EEL_BC_MOVE_STACKPTR_TO_P3
   };    
-  *(EEL_BC_TYPE *)b = tab[wv];
+  eel_bc_write_opcode(b, tab[wv]);
 }
 static int32_t GLUE_POP_VALUE_TO_ADDR(unsigned char *buf, void *destptr)
 {    
   if (buf)
   {
-    *(EEL_BC_TYPE *)buf = EEL_BC_POP_VALUE_TO_ADDR;
-    *(void **) (buf+sizeof(EEL_BC_TYPE)) = destptr;
+    eel_bc_write_opcode(buf, EEL_BC_POP_VALUE_TO_ADDR);
+    eel_bc_write_void_ptr(buf+sizeof(EEL_BC_TYPE), destptr);
   }
   return sizeof(EEL_BC_TYPE) + sizeof(void *);
 }
@@ -211,8 +212,8 @@ static int32_t GLUE_COPY_VALUE_AT_P1_TO_PTR(unsigned char *buf, void *destptr)
 {    
   if (buf)
   {
-    *(EEL_BC_TYPE *)buf = EEL_BC_COPY_VALUE_AT_P1_TO_ADDR;
-    *(void **) (buf+sizeof(EEL_BC_TYPE)) = destptr;
+    eel_bc_write_opcode(buf, EEL_BC_COPY_VALUE_AT_P1_TO_ADDR);
+    eel_bc_write_void_ptr(buf+sizeof(EEL_BC_TYPE), destptr);
   }
   return sizeof(EEL_BC_TYPE) + sizeof(void *);
 }
@@ -221,9 +222,9 @@ static unsigned char *EEL_GLUE_set_immediate(void *_p, INT_PTR newv)
   int32_t mv=5;
   char *p=(char*)_p;
   p+=sizeof(EEL_BC_TYPE);
-  while (*(INT_PTR*)p && mv-- > 0) p++;
+  while (eel_bc_read_intptr(p) && mv-- > 0) p++;
   if (!mv) return (unsigned char *)p;
-  *(INT_PTR *)p = newv;
+  eel_bc_write_intptr(p, newv);
   return (unsigned char *) p + sizeof(INT_PTR) - sizeof(EEL_BC_TYPE);
 }
 #define GLUE_SET_PX_FROM_WTP_SIZE sizeof(EEL_BC_TYPE)
@@ -234,14 +235,14 @@ static void GLUE_SET_PX_FROM_WTP(void *b, int32_t wv)
     EEL_BC_SET_P2_FROM_WTP,
     EEL_BC_SET_P3_FROM_WTP,
   };
-  *(EEL_BC_TYPE *)b = tab[wv];
+  eel_bc_write_opcode(b, tab[wv]);
 }
 static int32_t GLUE_POP_FPSTACK_TO_PTR(unsigned char *buf, void *destptr)
 {
   if (buf)
   {
-    *(EEL_BC_TYPE *)buf = EEL_BC_POP_FPSTACK_TO_PTR;
-    *(void **) (buf+sizeof(EEL_BC_TYPE)) = destptr;
+    eel_bc_write_opcode(buf, EEL_BC_POP_FPSTACK_TO_PTR);
+    eel_bc_write_void_ptr(buf+sizeof(EEL_BC_TYPE), destptr);
   }
   return sizeof(EEL_BC_TYPE) + sizeof(void *);
 }
@@ -253,7 +254,7 @@ static int32_t GLUE_POP_FPSTACK_TO_PTR(unsigned char *buf, void *destptr)
       EEL_BC_PUSH_VAL_AT_P2_TO_FPSTACK, 
       EEL_BC_PUSH_VAL_AT_P3_TO_FPSTACK, 
     };
-    *(EEL_BC_TYPE *)b = tab[wv];
+    eel_bc_write_opcode(b, tab[wv]);
   }
 #define GLUE_POP_FPSTACK_TO_WTP_TO_PX_SIZE (sizeof(GLUE_POP_FPSTACK_TO_WTP) + GLUE_SET_PX_FROM_WTP_SIZE)
 static void GLUE_POP_FPSTACK_TO_WTP_TO_PX(unsigned char *buf, int32_t wv)
@@ -404,9 +405,17 @@ static void *GLUE_realAddress(void *fn, void *fn_e, int32_t *size)
 #define EEL_BC_STACKSIZE (32768)
 // todo: check for stack overflows! we could determine if this is possible at compile time.
 #define EEL_BC_STACK_POP_SIZE 8
-#define EEL_BC_STACK_PUSH(type, val) (*(type *)(stackptr -= EEL_BC_STACK_POP_SIZE)) = (val)
+#define EEL_BC_STACK_PUSH_I32(val) eel_bc_write_i32(stackptr -= EEL_BC_STACK_POP_SIZE, (val))
+#define EEL_BC_STACK_PUSH_FLOAT(val) eel_bc_write_float(stackptr -= EEL_BC_STACK_POP_SIZE, (val))
+#define EEL_BC_STACK_PUSH_PTR(val) eel_bc_write_void_ptr(stackptr -= EEL_BC_STACK_POP_SIZE, (val))
 #define EEL_BC_STACK_POP() (stackptr += EEL_BC_STACK_POP_SIZE)
 #define EEL_BC_TRUE ((float*)(INT_PTR)1)
+static inline int32_t eel_bc_decrement_i32(void *address)
+{
+  int32_t value = eel_bc_read_i32(address) - 1;
+  eel_bc_write_i32(address, value);
+  return value;
+}
 static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt) 
 {
   char __stack[EEL_BC_STACKSIZE];
@@ -422,7 +431,7 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
   float *_fpstacktop=fpstack-1;
   for (;;)
   {
-    EEL_BC_TYPE inst = *(EEL_BC_TYPE *)iptr;
+    EEL_BC_TYPE inst = eel_bc_read_opcode(iptr);
     iptr += sizeof(EEL_BC_TYPE);
     switch (inst)
     {
@@ -440,66 +449,66 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
         {
           return;
         }
-        iptr = *(void **)(stackptr - EEL_BC_STACK_POP_SIZE);
+        iptr = eel_bc_read_void_ptr(stackptr - EEL_BC_STACK_POP_SIZE);
       break;
       case EEL_BC_JMP_NC: 
-        iptr += sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr;
+        iptr += sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr);
       break;
       case EEL_BC_JMP_IF_P1_Z:
-        iptr += p1 ? sizeof(GLUE_JMP_TYPE) : sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr;
+        iptr += p1 ? sizeof(GLUE_JMP_TYPE) : sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr);
       break;
       case EEL_BC_JMP_IF_P1_NZ:
-        iptr += p1 ? sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr : sizeof(GLUE_JMP_TYPE);
+        iptr += p1 ? sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr) : sizeof(GLUE_JMP_TYPE);
       break;
       case EEL_BC_MOV_FPTOP_DV:
-        fp_push(**(float **)iptr);
+        fp_push(*eel_bc_read_float_ptr(iptr));
         iptr += sizeof(void*);
       break;
       case EEL_BC_MOV_P1_DV:
-        p1 = *(void **)iptr;
+        p1 = eel_bc_read_void_ptr(iptr);
         iptr += sizeof(void*);
       break;
       case EEL_BC_MOV_P2_DV:
-        p2 = *(void **)iptr;
+        p2 = eel_bc_read_void_ptr(iptr);
         iptr += sizeof(void*);
       break;
       case EEL_BC_MOV_P3_DV:
-        p3 = *(void **)iptr;
+        p3 = eel_bc_read_void_ptr(iptr);
         iptr += sizeof(void*);
       break;
       case EEL_BC__RESET_WTP:
-        wtp = *(void **)iptr;
+        wtp = eel_bc_read_void_ptr(iptr);
         iptr += sizeof(void*);
       break;    
       case EEL_BC_PUSH_P1:
-        EEL_BC_STACK_PUSH(void *, p1);
+        EEL_BC_STACK_PUSH_PTR(p1);
       break;
       case EEL_BC_PUSH_P1PTR_AS_VALUE:
-        EEL_BC_STACK_PUSH(float, *p1);
+        EEL_BC_STACK_PUSH_FLOAT(*p1);
       break;
       case EEL_BC_POP_P1:
-        p1 = *(float **) stackptr;
+        p1 = eel_bc_read_float_ptr(stackptr);
         EEL_BC_STACK_POP();
       break;
       case EEL_BC_POP_P2:
-        p2 = *(float **) stackptr;
+        p2 = eel_bc_read_float_ptr(stackptr);
         EEL_BC_STACK_POP();
       break;
       case EEL_BC_POP_P3:
-        p3 = *(float **) stackptr;
+        p3 = eel_bc_read_float_ptr(stackptr);
         EEL_BC_STACK_POP();
       break;
       case EEL_BC_POP_VALUE_TO_ADDR:
-        **(float**)iptr = *(float *)stackptr;
+        *eel_bc_read_float_ptr(iptr) = eel_bc_read_float(stackptr);
         EEL_BC_STACK_POP();
         iptr += sizeof(void*);
       break;
       case EEL_BC_MOVE_STACK:
-        stackptr += *(int32_t *)iptr;
+        stackptr += eel_bc_read_i32(iptr);
         iptr += sizeof(int32_t);
       break;
       case EEL_BC_STORE_P1_TO_STACK_AT_OFFS:
-        *(void **) (stackptr + *(int32_t *)iptr) = p1;
+        eel_bc_write_void_ptr(stackptr + eel_bc_read_i32(iptr), p1);
         iptr += sizeof(int32_t);
       break;
       case EEL_BC_MOVE_STACKPTR_TO_P1:
@@ -518,7 +527,7 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
         p3=p1;
       break;
       case EEL_BC_COPY_VALUE_AT_P1_TO_ADDR:
-        **(float **)iptr = *p1;
+        *eel_bc_read_float_ptr(iptr) = *p1;
         iptr += sizeof(void*);
       break;
       case EEL_BC_SET_P1_FROM_WTP:
@@ -531,11 +540,11 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
         p3 = wtp;
       break;
       case EEL_BC_POP_FPSTACK_TO_PTR:
-        **((float **)iptr) = fp_pop();
+        *eel_bc_read_float_ptr(iptr) = fp_pop();
         iptr += sizeof(void *);
       break;
       case EEL_BC_POP_FPSTACK_TOSTACK:
-        EEL_BC_STACK_PUSH(float, fp_pop());
+        EEL_BC_STACK_PUSH_FLOAT(fp_pop());
       break;
       case EEL_BC_PUSH_VAL_AT_P1_TO_FPSTACK: 
         fp_push(*p1);
@@ -556,49 +565,50 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
         p1 = EEL_BC_TRUE;
       break;
       case EEL_BC_LOOP_LOADCNT:
-        if ((EEL_BC_STACK_PUSH(int32_t, (int32_t)fp_pop())) < 1)
+        EEL_BC_STACK_PUSH_I32((int32_t)fp_pop());
+        if (eel_bc_read_i32(stackptr) < 1)
         {
           EEL_BC_STACK_POP();
-          iptr+= sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr;
+          iptr+= sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr);
         }
         else
         {
           iptr += sizeof(GLUE_JMP_TYPE);
-          EEL_BC_STACK_PUSH(void *, wtp);
+          EEL_BC_STACK_PUSH_PTR(wtp);
         }
       break;
       case EEL_BC_LOOP_END:
-        wtp = *(void **) (stackptr);
-        if (--(*(int32_t *)(stackptr+EEL_BC_STACK_POP_SIZE)) <= 0)
+        wtp = eel_bc_read_void_ptr(stackptr);
+        if (eel_bc_decrement_i32(stackptr+EEL_BC_STACK_POP_SIZE) <= 0)
         {
           stackptr += EEL_BC_STACK_POP_SIZE*2;
           iptr += sizeof(GLUE_JMP_TYPE);
         }
         else
         {
-          iptr += sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr; // back to the start!
+          iptr += sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr); // back to the start!
         }
       break;
       case EEL_BC_WHILE_SETUP:
-        EEL_BC_STACK_PUSH(int32_t, NSEEL_NATIVE_FLT_MAX_INT);
+        EEL_BC_STACK_PUSH_I32(NSEEL_NATIVE_FLT_MAX_INT);
       break;
       case EEL_BC_WHILE_BEGIN:
-        EEL_BC_STACK_PUSH(void *, wtp);
+        EEL_BC_STACK_PUSH_PTR(wtp);
       break;
       case EEL_BC_WHILE_END:
-        wtp = *(float **) stackptr;
+        wtp = eel_bc_read_float_ptr(stackptr);
         EEL_BC_STACK_POP();
-		if (--(*(int32_t *)stackptr) <= 0)
+		if (eel_bc_decrement_i32(stackptr) <= 0)
 		{
 			EEL_BC_STACK_POP();
-			iptr += sizeof(GLUE_JMP_TYPE) + *(GLUE_JMP_TYPE *)iptr; // endpt
+			iptr += sizeof(GLUE_JMP_TYPE) + eel_bc_read_i32(iptr); // endpt
 		}
 		else
 			iptr += sizeof(GLUE_JMP_TYPE);
       break;
       case EEL_BC_WHILE_CHECK_RV:
         if (p1)
-          iptr += sizeof(GLUE_JMP_TYPE)+*(GLUE_JMP_TYPE *)iptr; // loop
+          iptr += sizeof(GLUE_JMP_TYPE)+eel_bc_read_i32(iptr); // loop
         else
         {
           // done
@@ -775,14 +785,14 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
         {
           float y = (float)fp_top;
           int32_t i  = 0x5f3759df - ( (* (int32_t *) &y) >> 1 );
-          y  = *(float *) &i;
+          y  = eel_bc_read_float(&i);
           fp_top  = y * ( 1.5f - ( (fp_top * 0.5f) * y * y ) );
         }
       break;
       case EEL_BC_FCALL:
         {
-          char *newiptr = *(char **)iptr;
-          EEL_BC_STACK_PUSH(void *, (iptr += sizeof(void *)));
+          char *newiptr = eel_bc_read_char_ptr(iptr);
+          EEL_BC_STACK_PUSH_PTR((iptr += sizeof(void *)));
           iptr = newiptr;
         }
       break;
@@ -797,14 +807,14 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_CFUNC_1PDD:
         {
-          float (*f)(float) = *(float (**)(float)) iptr;
+          float (*f)(float) = eel_bc_read_fn1(iptr);
           fp_top = f(fp_top);
           iptr += sizeof(void *);
         }
       break;
       case EEL_BC_CFUNC_2PDD:
         {
-          float (*f)(float,float) = *(float (**)(float,float))iptr;
+          float (*f)(float,float) = eel_bc_read_fn2(iptr);
           fp_top2 = f(fp_top2,fp_top);
           fp_rewind(1);
           iptr += sizeof(void *);
@@ -812,7 +822,7 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_CFUNC_2PDDS:
         {
-          float (*f)(float,float) = *(float (**)(float,float))iptr;
+          float (*f)(float,float) = eel_bc_read_fn2(iptr);
           *p2 = f(*p2,fp_pop());
           p1 = p2;
           iptr += sizeof(void *);
@@ -825,43 +835,43 @@ static void GLUE_CALL_CODE(INT_PTR bp, INT_PTR cp, INT_PTR rt)
       break;
       case EEL_BC_GENERIC1PARM:
         {
-          float *(*f)(void *,float*) = *(float *(**)(void *, float *)) (iptr+sizeof(void *));
-          p1 = f(*(void **)iptr,p1);
+          float *(*f)(void *,float*) = eel_bc_read_generic_p1(iptr+sizeof(void *));
+          p1 = f(eel_bc_read_void_ptr(iptr),p1);
           iptr += sizeof(void *)*2;
         }
       break;
       case EEL_BC_GENERIC2PARM:
         {
-          float *(*f)(void *,float*,float*) = *(float *(**)(void *, float *, float *)) (iptr+sizeof(void *));
-          p1 = f(*(void **)iptr,p2, p1);
+          float *(*f)(void *,float*,float*) = eel_bc_read_generic_p2(iptr+sizeof(void *));
+          p1 = f(eel_bc_read_void_ptr(iptr),p2, p1);
           iptr += sizeof(void *)*2;
         }
       break;
       case EEL_BC_GENERIC3PARM:
         {
-          float *(*f)(void *,float*,float*,float*) = *(float *(**)(void *, float *, float *, float *)) (iptr+sizeof(void *));
-          p1 = f(*(void **)iptr,p3, p2, p1);
+          float *(*f)(void *,float*,float*,float*) = eel_bc_read_generic_p3(iptr+sizeof(void *));
+          p1 = f(eel_bc_read_void_ptr(iptr),p3, p2, p1);
           iptr += sizeof(void *)*2;
         }
       break;
       case EEL_BC_GENERIC1PARM_RETD:
         {
-          float (*f)(void *,float*) = *(float (**)(void *, float *)) (iptr+sizeof(void *));
-          fp_push(f(*(void **)iptr,p1));
+          float (*f)(void *,float*) = eel_bc_read_generic_f1(iptr+sizeof(void *));
+          fp_push(f(eel_bc_read_void_ptr(iptr),p1));
           iptr += sizeof(void *)*2;
         }
       break;
       case EEL_BC_GENERIC2PARM_RETD:
         {
-          float (*f)(void *,float*,float*) = *(float (**)(void *, float *, float *)) (iptr+sizeof(void *));
-          fp_push(f(*(void **)iptr,p2, p1));
+          float (*f)(void *,float*,float*) = eel_bc_read_generic_f2(iptr+sizeof(void *));
+          fp_push(f(eel_bc_read_void_ptr(iptr),p2, p1));
           iptr += sizeof(void *)*2;
         }
       break;
       case EEL_BC_GENERIC3PARM_RETD:
         {
-          float (*f)(void *,float*,float*,float*) = *(float (**)(void *, float *, float *, float *)) (iptr+sizeof(void *));
-          fp_push(f(*(void **)iptr,p3, p2, p1));
+          float (*f)(void *,float*,float*,float*) = eel_bc_read_generic_f3(iptr+sizeof(void *));
+          fp_push(f(eel_bc_read_void_ptr(iptr),p3, p2, p1));
           iptr += sizeof(void *)*2;
         }
       break;
