@@ -101,3 +101,8 @@ add_executable(slot_bank_lifecycle slot_bank_lifecycle_test.c)
 target_link_libraries(slot_bank_lifecycle PRIVATE jdsp_core_test_hooks)
 add_test(NAME slot_bank_lifecycle COMMAND slot_bank_lifecycle)
 set_tests_properties(slot_bank_lifecycle PROPERTIES TIMEOUT 120)
+
+add_executable(compiler_serialization compiler_serialization_test.c)
+target_link_libraries(compiler_serialization PRIVATE jdsp_core_test_hooks)
+add_test(NAME compiler_serialization COMMAND compiler_serialization)
+set_tests_properties(compiler_serialization PROPERTIES TIMEOUT 120)

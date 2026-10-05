@@ -1,6 +1,3 @@
-/* Compiler-global serialization is a separate runtime adoption gate. */
-void NSEEL_HOSTSTUB_EnterMutex() { }
-void NSEEL_HOSTSTUB_LeaveMutex() { }
 #include "../jdsp_header.h"
 
 void LiveProgConstructor(JamesDSPLib *jdsp)

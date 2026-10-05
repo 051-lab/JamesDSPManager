@@ -25,6 +25,8 @@
 #include <ctype.h>
 #include <float.h>
 #include "eelCommon.h"
+/* Downstream modification: runtime-owned serialization at compiler entry points. */
+#include "compilerGate.h"
 #include "glue_port.h"
 #include <assert.h>
 #include "eel_matrix.h"
@@ -7266,7 +7268,7 @@ typedef struct topLevelCodeSegmentRec {
 	int32_t codesz;
 	int32_t tmptable_use;
 } topLevelCodeSegmentRec;
-NSEEL_CODEHANDLE NSEEL_code_compile_ex(NSEEL_VMCTX _ctx, const char *_expression, int32_t lineoffs, int32_t compile_flags)
+static NSEEL_CODEHANDLE NSEEL_code_compile_ex_impl(NSEEL_VMCTX _ctx, const char *_expression, int32_t lineoffs, int32_t compile_flags)
 {
 	compileContext *ctx = (compileContext*)_ctx;
 	const char *endptr;
@@ -7757,6 +7759,14 @@ NSEEL_CODEHANDLE NSEEL_code_compile_ex(NSEEL_VMCTX _ctx, const char *_expression
 	return (NSEEL_CODEHANDLE)handle;
 }
 //------------------------------------------------------------------------------
+NSEEL_CODEHANDLE NSEEL_code_compile_ex(NSEEL_VMCTX ctx,const char *expression,int32_t lineoffs,int32_t flags)
+{
+    JDSPCompilerGateEnter();
+    NSEEL_CODEHANDLE result=NSEEL_code_compile_ex_impl(ctx,expression,lineoffs,flags);
+    JDSPCompilerGateLeave();
+    return result;
+}
+
 void NSEEL_code_execute(NSEEL_CODEHANDLE code)
 {
 	codeHandleType *h = (codeHandleType *)code;
@@ -7777,7 +7787,7 @@ char *NSEEL_code_getcodeerror(NSEEL_VMCTX ctx)
 	return 0;
 }
 //------------------------------------------------------------------------------
-void NSEEL_code_free(NSEEL_CODEHANDLE code)
+static void NSEEL_code_free_impl(NSEEL_CODEHANDLE code)
 {
 	codeHandleType *h = (codeHandleType *)code;
 	if (h != NULL)
@@ -7792,6 +7802,13 @@ void NSEEL_code_free(NSEEL_CODEHANDLE code)
 	}
 }
 //------------------------------------------------------------------------------
+void NSEEL_code_free(NSEEL_CODEHANDLE code)
+{
+    JDSPCompilerGateEnter();
+    NSEEL_code_free_impl(code);
+    JDSPCompilerGateLeave();
+}
+
 void NSEEL_VM_freevars(NSEEL_VMCTX _ctx)
 {
 	if (_ctx)

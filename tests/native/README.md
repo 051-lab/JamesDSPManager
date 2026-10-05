@@ -105,3 +105,19 @@ programs; the maintained host still configures only one. `slot_bank_lifecycle`
 checks sparse slots 0/3, explicit chain ordering, independent replacement,
 forced/rejected rates, partial-constructor cleanup and 25 complete lifetimes.
 These direct native tests do not certify the shared slot-operation corpus.
+
+
+## Compiler-global policy
+
+One shared guard now surrounds actual EEL compile/free entry points, including
+script-triggered eval compilation. It is reentrant within one thread; ordinary
+arithmetic execution does not acquire it. The guard never surrounds whole bank
+loads/destruction, arbitrary user execution or worker joins. Scripts using eval
+can still compile, allocate and wait during processing. Same-bank caller
+exclusion, worker completion and stop-before-destroy remain mandatory; broader
+interpreter globals and concurrent publication are not certified.
+The legacy NSEEL_getstats pointer is unsafe to observe concurrently; the new
+test reads it only with all compiler workers quiescent. compiler_serialization
+measures real compile/free entries, deterministic contention, nesting, eval,
+plain processing and four independent banks with simple gain scripts. These
+checks do not certify arbitrary background-worker teardown or native Windows.

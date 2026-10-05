@@ -82,7 +82,7 @@ LOCAL_SRC_FILES := \
 	jdsp/Effects/eel2/numericSys/HPFloat/xtrig.c \
 	jdsp/Effects/eel2/s_str.c \
 	jdsp/Effects/eel2/fft.c \
-	jdsp/Effects/eel2/nseel-compiler.c \
+	jdsp/Effects/eel2/nseel-compiler.c jdsp/Effects/eel2/compilerGate.c \
 	jdsp/Effects/eel2/nseel-ram.c \
 	jdsp/Effects/eel2/y.tab.c \
 	jdsp/binaryBlobs.c \
