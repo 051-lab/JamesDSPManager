@@ -249,6 +249,8 @@ const char* checkErrorCode(int errCode)
 		return "Duplicate LiveProg section";
 	case -7:
 		return "Failed to allocate LiveProg source sections";
+	case LIVEPROG_LOAD_INVALID_ARGUMENT:
+		return "Invalid LiveProg bank, slot or source";
 	default:
 		return "No syntax errors detected";
 	}

@@ -79,7 +79,7 @@ exposed by forced compressor preparation. Test hooks are absent from `jdsp_core_
 The bundled diagnostic formatter uses its aligned-access option so invalid
 compilation does not introduce recoverable alignment faults.
 
-These tests supplement the portable baseline. They do not execute the shared
+These lifecycle tests supplement the portable baseline. They do not execute the shared
 parameter/rate corpus through its operation adapter, prove four-slot behavior,
 or certify lock-free processing, publication/retirement, compiler-global
 serialization, production capacity, sample nonfinite accounting, Windows/MSVC,
@@ -92,8 +92,11 @@ platform devices, or listening quality. Consumers remain unadopted.
 The maintained host configures one slot and uses its existing processing mutex.
 Callers must serialize all access within a bank, allow at most one processing
 call per bank, stop processing before destruction,
-and serialize VM creation/compilation/destruction across banks pending the shared
-compiler policy. The bank processes only the explicitly requested slot; stereo
+and complete script-created workers before releasing their VM lifetime.
+The runtime now serializes actual EEL compile/free entry points across banks;
+hosts need no separate lock merely for those calls. This narrower policy does
+not protect arbitrary VM execution or interpreter builtins. The bank processes
+only the explicitly requested slot; stereo
 storage and capacity are caller preconditions. This synchronous ownership step
 provides no publication, retirement or independent-engine concurrency guarantee.
 `owned_instance` exercises replacement, arguments and constructor unwind under

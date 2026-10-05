@@ -1,5 +1,6 @@
 /* Catches loss of owned state, unsafe arguments, replacement and unwind regressions. */
 #include "Effects/liveprogBank.h"
+#include "jdsp_header.h"
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -46,8 +47,19 @@ static void test_invalid_arguments(void) {
     REQUIRE(!LiveProgBankCreate(1,0)); REQUIRE(!LiveProgBankCreate(1,NAN)); REQUIRE(!LiveProgBankCreate(1,INFINITY));
     REQUIRE(LiveProgBankSlotCount(NULL)==0); LiveProgBankDestroy(NULL);
 }
+static void test_invalid_load_diagnostic(void) {
+    LiveProgBank *b=LiveProgBankCreate(1,48000); REQUIRE(b); char error[64];
+    int result=LiveProgBankLoad(b,0,NULL,error,sizeof(error));
+    REQUIRE(result==LIVEPROG_LOAD_INVALID_ARGUMENT);
+    REQUIRE(!strcmp(error,"Invalid LiveProg bank, slot or source"));
+    REQUIRE(!strcmp(checkErrorCode(result),error));
+    result=LiveProgBankLoad(b,1,source,error,sizeof(error));
+    REQUIRE(result==LIVEPROG_LOAD_INVALID_ARGUMENT);
+    REQUIRE(!strcmp(error,"Invalid LiveProg bank, slot or source"));
+    REQUIRE(!strcmp(checkErrorCode(result),error)); LiveProgBankDestroy(b);
+}
 static void test_constructor_unwind(void) {
     LiveProgBankFailInitializationAfterForTests(0); REQUIRE(!LiveProgBankCreate(1,48000));
     LiveProgBank *b=LiveProgBankCreate(1,48000); REQUIRE(b); LiveProgBankDestroy(b);
 }
-int main(void) { test_invalid_arguments(); test_constructor_unwind(); for(int i=0;i<25;i++) test_owned_instance(); return 0; }
+int main(void) { test_invalid_load_diagnostic(); test_invalid_arguments(); test_constructor_unwind(); for(int i=0;i<25;i++) test_owned_instance(); return 0; }

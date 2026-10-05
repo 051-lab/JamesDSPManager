@@ -4,9 +4,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* Caller excludes control from processing and stops processing before destroy.
- * Serialize VM creation, compilation and destruction across all banks until
- * the runtime-owned compiler policy is implemented. No automatic slot chain.
+/* Caller serializes ALL access to each bank, including getters, and permits at
+ * most one processing call per bank. Stop processing before destroy; callers
+ * also complete script-created workers before releasing their VM lifetime.
+ * The runtime serializes actual EEL compile/free calls across banks. It does
+ * not guard VM execution or make arbitrary interpreter builtins concurrent.
+ * Dynamic script compilation can allocate and wait during processing.
+ * NSEEL_getstats' legacy pointer requires quiescent compiler access.
+ * No automatic slot chain or concurrent publication guarantee.
  * Processing requires valid stereo storage of at least frames elements. */
 typedef struct LiveProgBank LiveProgBank;
 typedef enum { LIVEPROG_PARAMETER_REJECTED=0, LIVEPROG_PARAMETER_APPLIED=1,
