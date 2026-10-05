@@ -96,3 +96,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(bank_header_syntax PRIVATE -pedantic-errors)
 endif()
 add_test(NAME bank_header_syntax COMMAND bank_header_syntax)
+
+add_executable(slot_bank_lifecycle slot_bank_lifecycle_test.c)
+target_link_libraries(slot_bank_lifecycle PRIVATE jdsp_core_test_hooks)
+add_test(NAME slot_bank_lifecycle COMMAND slot_bank_lifecycle)
+set_tests_properties(slot_bank_lifecycle PROPERTIES TIMEOUT 120)

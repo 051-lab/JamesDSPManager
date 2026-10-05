@@ -42,7 +42,7 @@ static void test_invalid_arguments(void) {
     REQUIRE(LiveProgBankSetParameter(NULL,0,"gain",1)==0); REQUIRE(LiveProgBankSetParameter(b,0,NULL,1)==0);
     REQUIRE(LiveProgBankProcessSlot(NULL,0,&l,&r,1)==-1); REQUIRE(LiveProgBankProcessSlot(b,0,NULL,&r,1)==-1); REQUIRE(LiveProgBankProcessSlot(b,0,&l,NULL,1)==-1); REQUIRE(LiveProgBankProcessSlot(b,0,&l,&r,0)==-1);
     near(l,.2f);near(r,-.4f); REQUIRE(info(b).variableCount==4 && !info(b).loaded && !info(b).enabled); LiveProgBankDestroy(b);
-    REQUIRE(!LiveProgBankCreate(0,48000)); REQUIRE(!LiveProgBankCreate(2,48000)); REQUIRE(!LiveProgBankCreate(UINT_MAX,48000));
+    REQUIRE(!LiveProgBankCreate(0,48000)); REQUIRE(!LiveProgBankCreate(5,48000)); REQUIRE(!LiveProgBankCreate(UINT_MAX,48000));
     REQUIRE(!LiveProgBankCreate(1,0)); REQUIRE(!LiveProgBankCreate(1,NAN)); REQUIRE(!LiveProgBankCreate(1,INFINITY));
     REQUIRE(LiveProgBankSlotCount(NULL)==0); LiveProgBankDestroy(NULL);
 }

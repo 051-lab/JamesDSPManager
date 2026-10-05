@@ -430,7 +430,7 @@ void LiveProgBankFailInitializationAfterForTests(unsigned int completedSlots)
 
 LiveProgBank *LiveProgBankCreate(unsigned int slotCount,float effectiveRate)
 {
-    if (slotCount!=1 || !isfinite(effectiveRate) || effectiveRate<=0) return NULL;
+    if (slotCount<1 || slotCount>4 || !isfinite(effectiveRate) || effectiveRate<=0) return NULL;
 #ifdef JDSP_TEST_HOOKS
     int fail=failInitialization; unsigned int failAfter=failAfterSlots;
     failInitialization=0;

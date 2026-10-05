@@ -11,9 +11,9 @@ Repeat in a separate Release directory. Sanitizers default on for GCC/Clang;
 address/undefined failures are fatal. The legacy GCC diagnostic allowances do
 not relax sanitizers. Windows requires a separately validated platform shim.
 
-The minimal fixture owns only its VM, mutex and caller-prepared stereo buffers;
+The minimal fixture owns only its bank, mutex and caller-prepared stereo buffers;
 it is not a full engine or a claim of callback allocation/capacity safety.
-Variable observation enumerates the VM without registering missing variables.
+Variable observation copies bank values without registering missing variables.
 The intentional failed-check test proves checks remain active under NDEBUG;
 CTest expects only this deliberate nonzero exit, never sanitizer recovery.
 
@@ -90,10 +90,18 @@ platform devices, or listening quality. Consumers remain unadopted.
 
 `Effects/liveprogBank.h` exposes copied observations and privately owned programs.
 The maintained host configures one slot and uses its existing processing mutex.
-Callers must exclude control from processing, stop processing before destruction,
+Callers must serialize all access within a bank, allow at most one processing
+call per bank, stop processing before destruction,
 and serialize VM creation/compilation/destruction across banks pending the shared
 compiler policy. The bank processes only the explicitly requested slot; stereo
 storage and capacity are caller preconditions. This synchronous ownership step
 provides no publication, retirement or independent-engine concurrency guarantee.
 `owned_instance` exercises replacement, arguments and constructor unwind under
 ASan; `bank_header_syntax` compiles the public interface as ISO C11.
+
+The same bank accepts 1–4 slots, with independent programs and overrides. Rate
+refresh visits every configured slot, including unloaded gaps and disabled
+programs; the maintained host still configures only one. `slot_bank_lifecycle`
+checks sparse slots 0/3, explicit chain ordering, independent replacement,
+forced/rejected rates, partial-constructor cleanup and 25 complete lifetimes.
+These direct native tests do not certify the shared slot-operation corpus.
