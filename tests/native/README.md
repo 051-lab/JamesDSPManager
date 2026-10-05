@@ -26,3 +26,12 @@ changes the internal JamesDSPLib layout: consumers must rebuild against matching
 headers when they eventually adopt it. EEL numeric filterbank functions that cast
 user RAM to WarpedPFB remain a separate gate; arbitrary RAM offsets and the
 secondary-channel convention are not certified or changed here.
+
+`four_stage_probe --source PATH --capacity 77 --rate 48000 --frames 1,2,7,32,77`
+executes supplied EEL source via production load/enable/process calls. Preparation
+allocates fixture buffers after enable. Its schema-1 JSON contains every stereo
+output frame, per-block script counters, slider-derived rate_gain, effective rate,
+load/enable outcome, operation sequence and native status. Diagnostics use stderr.
+The ecosystem evaluator supplies the checked-in source and verifies all values.
+Input validation bounds source bytes, frame count and total frames; a native
+failure or malformed/incomplete observation cannot certify the scenario.
