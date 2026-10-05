@@ -47,6 +47,8 @@ static void lstrcatn(char *o, const char *in, int32_t count)
 		*o = 0;
 	}
 }
+// Diagnostic destinations and source slices may have arbitrary byte alignment.
+#define STB_SPRINTF_NOUNALIGNED
 #define STB_SPRINTF_IMPLEMENTATION
 #include "stb_sprintf.h"
 static void snprintf_append(char *o, int32_t count, const char *format, ...)

@@ -408,8 +408,16 @@ typedef struct
 	float diffStates[5];
 	float mix, minusMix, gain;
 } stereoEnhancement;
+typedef enum
+{
+    LIVEPROG_PARAMETER_REJECTED = 0,
+    LIVEPROG_PARAMETER_APPLIED = 1,
+    LIVEPROG_PARAMETER_RELOAD_REQUIRED = 2
+} LiveProgParameterResult;
+typedef struct LiveProgParameterOverride LiveProgParameterOverride;
 typedef struct
 {
+    LiveProgParameterOverride *hostOverrides;
 	NSEEL_VMCTX vm;
 	NSEEL_CODEHANDLE codehandleInit, codehandleSlider, codehandleBlock, codehandleProcess;
 	float *vmFs, *samplesBlock, *input1, *input2;
@@ -652,6 +660,10 @@ extern const char* checkErrorCode(int errCode);
 extern void LiveProgConstructor(JamesDSPLib *jdsp);
 extern void LiveProgDestructor(JamesDSPLib *jdsp);
 extern int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode, char *errorBuffer, size_t errorBufferSize);
+extern LiveProgParameterResult LiveProgSetParameter(JamesDSPLib *jdsp, const char *name, float value);
+#ifdef JDSP_TEST_HOOKS
+extern void LiveProgFailNextOverrideAllocationForTests(void);
+#endif
 extern int LiveProgSetVariable(JamesDSPLib *jdsp, const char *name, float value);
 extern void LiveProgEnable(JamesDSPLib *jdsp);
 extern void LiveProgDisable(JamesDSPLib *jdsp);

@@ -7,6 +7,21 @@ void NSEEL_HOSTSTUB_LeaveMutex() { }
 #include <stdlib.h>
 #include <string.h>
 
+/* Each compiled program owns its accepted host values. */
+struct LiveProgParameterOverride
+{
+    struct LiveProgParameterOverride *next;
+    float value;
+    char name[];
+};
+#ifdef JDSP_TEST_HOOKS
+static _Thread_local int liveProgFailOverrideAllocation;
+void LiveProgFailNextOverrideAllocationForTests(void)
+{
+    liveProgFailOverrideAllocation = 1;
+}
+#endif
+
 enum
 {
 	LIVEPROG_SECTION_NONE = -1,
@@ -118,6 +133,13 @@ static void LiveProgClearCode(LiveProg *pg)
 
 static void LiveProgDestroyState(LiveProg *pg)
 {
+    LiveProgParameterOverride *node = pg->hostOverrides;
+    while (node)
+    {
+        LiveProgParameterOverride *next = node->next;
+        free(node);
+        node = next;
+    }
 	if (pg->vm)
 	{
 		LiveProgClearCode(pg);
@@ -299,30 +321,87 @@ int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode, char *errorBuffer, si
 	return errorMsg;
 }
 
+typedef struct
+{
+    const char *name;
+    float *value;
+} LiveProgVariableLookup;
+
+static int32_t LiveProgFindVariable(const char *name, float *value, void *opaque)
+{
+    LiveProgVariableLookup *lookup = opaque;
+    if (!stricmp(name, lookup->name))
+    {
+        lookup->value = value;
+        return 0;
+    }
+    return 1;
+}
+
+static float *LiveProgExistingVariable(LiveProg *pg, const char *name)
+{
+    LiveProgVariableLookup lookup = { name, 0 };
+    NSEEL_VM_enumallvars(pg->vm, LiveProgFindVariable, &lookup);
+    return lookup.value;
+}
+
+LiveProgParameterResult LiveProgSetParameter(JamesDSPLib *jdsp, const char *name, float value)
+{
+    if (!jdsp || !name || !*name || !isfinite(value))
+        return LIVEPROG_PARAMETER_REJECTED;
+    const size_t nameLength = strlen(name);
+    if (nameLength > NSEEL_MAX_VARIABLE_NAMELEN ||
+        !(isalpha((unsigned char)name[0]) || name[0] == '_'))
+        return LIVEPROG_PARAMETER_REJECTED;
+    for (size_t i = 1; i < nameLength; i++)
+        if (!(isalnum((unsigned char)name[i]) || name[i] == '_'))
+            return LIVEPROG_PARAMETER_REJECTED;
+    if (!stricmp(name, "srate") || !stricmp(name, "samplesblock") ||
+        !stricmp(name, "spl0") || !stricmp(name, "spl1"))
+        return LIVEPROG_PARAMETER_REJECTED;
+    jdsp_lock(jdsp);
+    LiveProg *pg = &jdsp->eel;
+    /* Enumeration provides case-insensitive lookup without registering names. */
+    float *variable = pg->vm && pg->compileSucessfully ? LiveProgExistingVariable(pg, name) : 0;
+    LiveProgParameterResult result = LIVEPROG_PARAMETER_REJECTED;
+    if (!variable)
+        goto done;
+    if (!pg->codehandleSlider)
+    {
+        result = LIVEPROG_PARAMETER_RELOAD_REQUIRED;
+        goto done;
+    }
+    LiveProgParameterOverride *node = pg->hostOverrides;
+    while (node && stricmp(node->name, name))
+        node = node->next;
+    if (!node)
+    {
+#ifdef JDSP_TEST_HOOKS
+        if (liveProgFailOverrideAllocation)
+        {
+            liveProgFailOverrideAllocation = 0;
+            goto done;
+        }
+#endif
+        node = malloc(sizeof(*node) + nameLength + 1);
+        if (!node)
+            goto done;
+        memcpy(node->name, name, nameLength + 1);
+        node->next = pg->hostOverrides;
+        pg->hostOverrides = node;
+    }
+    node->value = value;
+    *variable = value;
+    NSEEL_code_execute(pg->codehandleSlider);
+    result = LIVEPROG_PARAMETER_APPLIED;
+done:
+    jdsp_unlock(jdsp);
+    return result;
+}
+
 int LiveProgSetVariable(JamesDSPLib *jdsp, const char *name, float value)
 {
-	if (!jdsp || !name || !*name || !isfinite(value))
-		return 0;
-	const size_t nameLength = strlen(name);
-	if (nameLength > NSEEL_MAX_VARIABLE_NAMELEN ||
-		!(isalpha((unsigned char)name[0]) || name[0] == '_'))
-		return 0;
-	for (size_t i = 1; i < nameLength; i++)
-		if (!(isalnum((unsigned char)name[i]) || name[i] == '_'))
-			return 0;
-	jdsp_lock(jdsp);
-	LiveProg *pg = &jdsp->eel;
-	float *variable = pg->vm && pg->compileSucessfully ? NSEEL_VM_getvar(pg->vm, name) : 0;
-	if (!variable)
-	{
-		jdsp_unlock(jdsp);
-		return 0;
-	}
-	*variable = value;
-	if (pg->codehandleSlider)
-		NSEEL_code_execute(pg->codehandleSlider);
-	jdsp_unlock(jdsp);
-	return 1;
+    return LiveProgSetParameter(jdsp, name, value) == LIVEPROG_PARAMETER_APPLIED;
 }
 
 void LiveProgProcess(JamesDSPLib *jdsp, size_t n)
