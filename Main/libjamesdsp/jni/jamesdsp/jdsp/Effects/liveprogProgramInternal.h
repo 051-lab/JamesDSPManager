@@ -1,0 +1,15 @@
+#ifndef JDSP_LIVEPROG_PROGRAM_INTERNAL_H
+#define JDSP_LIVEPROG_PROGRAM_INTERNAL_H
+#include "liveprogBank.h"
+/* Private control-side ownership. Exchange requires complete bank exclusion.
+ * On success the container owns the old program. Never destroy on audio side. */
+typedef struct LiveProgPreparedProgram LiveProgPreparedProgram;
+int LiveProgProgramPrepare(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,char *error,size_t errorSize);
+void LiveProgProgramDestroy(LiveProgPreparedProgram *program);
+int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,
+    LiveProgPreparedProgram *program);
+#ifdef JDSP_TEST_HOOKS
+void LiveProgProgramFailAfterSectionsForTests(unsigned int completed);
+#endif
+#endif

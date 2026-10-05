@@ -106,3 +106,8 @@ add_executable(compiler_serialization compiler_serialization_test.c)
 target_link_libraries(compiler_serialization PRIVATE jdsp_core_test_hooks)
 add_test(NAME compiler_serialization COMMAND compiler_serialization)
 set_tests_properties(compiler_serialization PROPERTIES TIMEOUT 120)
+
+add_executable(staged_program staged_program_test.c)
+target_link_libraries(staged_program PRIVATE jdsp_core_test_hooks)
+add_test(NAME staged_program COMMAND staged_program)
+set_tests_properties(staged_program PROPERTIES TIMEOUT 120)

@@ -124,3 +124,13 @@ test reads it only with all compiler workers quiescent. compiler_serialization
 measures real compile/free entries, deterministic contention, nesting, eval,
 plain processing and four independent banks with simple gain scripts. These
 checks do not certify arbitrary background-worker teardown or native Windows.
+
+## Detached preparation
+
+The private prepared-program container reuses the bank's parser/compiler and
+owns a complete VM before exchange. Exchange requires bank exclusion and retains
+the previous program in that same container for control-side cleanup. Legacy
+BankLoad still uses unrestricted EEL; the opt-in static/no-worker profile rejects
+builtin eval/evalFile and ThreadInit/Create/Join/MutexLock/MutexUnlock through
+compiler function validation, before any init executes. This limited profile is
+not a real-time sandbox or general builtin concurrency certificate.

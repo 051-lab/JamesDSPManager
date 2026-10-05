@@ -1,7 +1,9 @@
 #include "liveprogBank.h"
+#include "liveprogProgramInternal.h"
 #include "eel2/eelCommon.h"
 #include <ctype.h>
 #include <math.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@ typedef struct
 } LiveProg;
 
 struct LiveProgBank { unsigned int slotCount; float effectiveRate; LiveProg *slots; };
+struct LiveProgPreparedProgram { LiveProg state; float rate; };
 
 /* Each compiled program owns its accepted host values. */
 struct LiveProgParameterOverride
@@ -28,6 +31,9 @@ struct LiveProgParameterOverride
 };
 #ifdef JDSP_TEST_HOOKS
 static _Thread_local int liveProgFailOverrideAllocation;
+static _Thread_local unsigned int liveProgFailAfterSections=UINT_MAX;
+void LiveProgProgramFailAfterSectionsForTests(unsigned int completed)
+{ liveProgFailAfterSections=completed; }
 void LiveProgFailNextOverrideAllocationForTests(void)
 {
     liveProgFailOverrideAllocation = 1;
@@ -182,8 +188,10 @@ static int LiveProgInitializeState(LiveProg *pg, float sampleRate)
 }
 
 static int LiveProgLoadCode(LiveProg *pg, float sampleRate, const char *codeTextInit, const char *codeTextSlider,
-	const char *codeTextBlock, const char *codeTextProcess)
+	const char *codeTextBlock, const char *codeTextProcess,unsigned int failAfter)
 {
+    unsigned int completed=0;
+    if(failAfter==0) return -7;
 	pg->compileSucessfully = 0;
 	compileContext *ctx = (compileContext*)pg->vm;
 	LiveProgClearCode(pg);
@@ -206,22 +214,26 @@ static int LiveProgLoadCode(LiveProg *pg, float sampleRate, const char *codeText
 			NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS | NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS_RESET);
 		if (!pg->codehandleInit)
 			return -1;
+        if(++completed==failAfter) return -7;
 	}
 	if (codeTextSlider && *codeTextSlider)
 	{
 		pg->codehandleSlider = NSEEL_code_compile(pg->vm, codeTextSlider, 0);
 		if (!pg->codehandleSlider)
 			return -4;
+        if(++completed==failAfter) return -7;
 	}
 	if (codeTextBlock && *codeTextBlock)
 	{
 		pg->codehandleBlock = NSEEL_code_compile(pg->vm, codeTextBlock, 0);
 		if (!pg->codehandleBlock)
 			return -5;
+        if(++completed==failAfter) return -7;
 	}
 	pg->codehandleProcess = NSEEL_code_compile(pg->vm, codeTextProcess, 0);
 	if (!pg->codehandleProcess)
 		return -3;
+    if(++completed==failAfter) return -7;
 
 	if (pg->codehandleInit)
 		NSEEL_code_execute(pg->codehandleInit);
@@ -256,59 +268,89 @@ const char* checkErrorCode(int errCode)
 	}
 }
 
-int LiveProgBankLoad(LiveProgBank *bank, unsigned int slot, const char *eelCode, char *errorBuffer, size_t errorBufferSize)
+static const char *LiveProgStaticFunctionValidator(const char *name,void *user)
 {
-	if (errorBuffer && errorBufferSize)
-		errorBuffer[0] = '\0';
-	if (!bank || slot >= bank->slotCount || !eelCode) {
-        if (errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"Invalid LiveProg bank, slot or source");
+    (void)user;
+    const char *tail=strrchr(name,'.');
+    if(tail) name=tail+1;
+    static const char *denied[]={"eval","evalFile","ThreadInit","ThreadCreate",
+        "ThreadJoin","ThreadMutexLock","ThreadMutexUnlock"};
+    for(size_t i=0;i<sizeof(denied)/sizeof(denied[0]);i++)
+        if(!stricmp(name,denied[i])) return "Not permitted by static/no-worker profile";
+    return NULL;
+}
+
+void LiveProgProgramDestroy(LiveProgPreparedProgram *program)
+{
+    if(!program) return;
+    LiveProgDestroyState(&program->state);
+    free(program);
+}
+
+int LiveProgProgramPrepare(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,char *errorBuffer,size_t errorBufferSize)
+{
+    unsigned int failAfter=UINT_MAX;
+#ifdef JDSP_TEST_HOOKS
+    failAfter=liveProgFailAfterSections;liveProgFailAfterSections=UINT_MAX;
+#endif
+    if(errorBuffer && errorBufferSize) errorBuffer[0]=0;
+    if(!out || *out || !source || !isfinite(rate) || rate<=0 || (restricted!=0 && restricted!=1)) {
+        if(errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"Invalid LiveProg bank, slot or source");
         return LIVEPROG_LOAD_INVALID_ARGUMENT;
     }
-	LiveProgSourceSection sections[LIVEPROG_SECTION_COUNT];
-	int errorMsg = LiveProgSplitSource(eelCode, sections);
-	char *codeText[LIVEPROG_SECTION_COUNT] = { 0 };
-	if (errorMsg > 0)
-	{
-		for (int i = 0; i < LIVEPROG_SECTION_COUNT; i++)
-		{
-			codeText[i] = LiveProgCopySection(&sections[i]);
-			if (sections[i].present && !codeText[i])
-			{
-				errorMsg = -7;
-				break;
-			}
-		}
-		if (errorMsg > 0)
-		{
-			LiveProg candidate;
-			if (!LiveProgInitializeState(&candidate, bank->effectiveRate))
-				errorMsg = -7;
-			else
-			{
-				errorMsg = LiveProgLoadCode(&candidate, bank->effectiveRate,
-					codeText[LIVEPROG_SECTION_INIT], codeText[LIVEPROG_SECTION_SLIDER],
-					codeText[LIVEPROG_SECTION_BLOCK], codeText[LIVEPROG_SECTION_SAMPLE]);
-				if (errorMsg > 0)
-				{
-					LiveProg previous = bank->slots[slot];
-					candidate.enabled = previous.enabled;
-					bank->slots[slot] = candidate;
-					memset(&candidate, 0, sizeof(candidate));
-					LiveProgDestroyState(&previous);
-				}
-				else
-				{
-					const char *error = NSEEL_code_getcodeerror(candidate.vm);
-					if (error && errorBuffer && errorBufferSize)
-						snprintf(errorBuffer, errorBufferSize, "%s", error);
-				}
-				LiveProgDestroyState(&candidate);
-			}
-		}
-	}
-	for (int i = 0; i < LIVEPROG_SECTION_COUNT; i++)
-		free(codeText[i]);
-	return errorMsg;
+    LiveProgSourceSection sections[LIVEPROG_SECTION_COUNT];
+    int result=LiveProgSplitSource(source,sections);
+    char *codeText[LIVEPROG_SECTION_COUNT]={0};
+    LiveProgPreparedProgram *candidate=NULL;
+    if(result>0) {
+        for(int i=0;i<LIVEPROG_SECTION_COUNT;i++) {
+            codeText[i]=LiveProgCopySection(&sections[i]);
+            if(sections[i].present && !codeText[i]) { result=-7;break; }
+        }
+        if(result>0) {
+            candidate=calloc(1,sizeof(*candidate));
+            if(!candidate || !LiveProgInitializeState(&candidate->state,rate)) result=-7;
+            else {
+                candidate->rate=rate;
+                if(restricted) NSEEL_VM_SetFunctionValidator(candidate->state.vm,LiveProgStaticFunctionValidator,NULL);
+                result=LiveProgLoadCode(&candidate->state,rate,codeText[LIVEPROG_SECTION_INIT],
+                    codeText[LIVEPROG_SECTION_SLIDER],codeText[LIVEPROG_SECTION_BLOCK],codeText[LIVEPROG_SECTION_SAMPLE],failAfter);
+                if(result<0) {
+                    const char *error=NSEEL_code_getcodeerror(candidate->state.vm);
+                    if(error && errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"%s",error);
+                }
+            }
+        }
+    }
+    for(int i=0;i<LIVEPROG_SECTION_COUNT;i++) free(codeText[i]);
+    if(result>0) *out=candidate;
+    else LiveProgProgramDestroy(candidate);
+    return result;
+}
+
+int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,LiveProgPreparedProgram *program)
+{
+    if(!bank || slot>=bank->slotCount || !program || !program->state.compileSucessfully || program->rate!=bank->effectiveRate) return 0;
+    LiveProg previous=bank->slots[slot];
+    program->state.enabled=previous.enabled;
+    bank->slots[slot]=program->state;
+    program->state=previous;
+    return 1;
+}
+
+int LiveProgBankLoad(LiveProgBank *bank,unsigned int slot,const char *source,char *error,size_t size)
+{
+    if(error && size) error[0]=0;
+    if(!bank || slot>=bank->slotCount || !source) {
+        if(error && size) snprintf(error,size,"Invalid LiveProg bank, slot or source");
+        return LIVEPROG_LOAD_INVALID_ARGUMENT;
+    }
+    LiveProgPreparedProgram *candidate=NULL;
+    int result=LiveProgProgramPrepare(bank->effectiveRate,source,0,&candidate,error,size);
+    if(result>0) LiveProgBankExchangePrepared(bank,slot,candidate);
+    LiveProgProgramDestroy(candidate);
+    return result;
 }
 
 typedef struct
