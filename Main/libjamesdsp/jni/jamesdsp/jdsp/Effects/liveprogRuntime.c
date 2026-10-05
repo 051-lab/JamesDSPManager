@@ -1,0 +1,193 @@
+/* Shared control/processing ownership; no VM pointers escape this module. */
+#include "liveprogRuntime.h"
+#include "liveprogProgramInternal.h"
+#include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+enum { PROCESSING=1, CLOSING=2, CONTROL=4 };
+struct LiveProgCandidate {
+    LiveProgRuntime *owner;
+    LiveProgPreparedProgram *program;
+    struct LiveProgCandidate *next;
+    unsigned int slot;
+    uint64_t revision;
+};
+struct LiveProgRuntime {
+    _Atomic unsigned int admission;
+    LiveProgBank *bank;
+    unsigned int slots;
+    LiveProgRuntimeFormat format;
+    uint64_t revision;
+    LiveProgProcessingLease *activeLease;
+    /* These lists/counts are control-owned, never touched by processing. */
+    size_t outstanding;
+    LiveProgCandidate *retired;
+};
+struct LiveProgProcessingLease {
+    LiveProgRuntime *owner;
+    LiveProgRuntimeFormat format;
+    uint64_t revision;
+};
+#ifdef JDSP_TEST_HOOKS
+static _Thread_local int failNextCandidateAllocation;
+void LiveProgRuntimeFailNextCandidateAllocationForTests(void)
+{ failNextCandidateAllocation=1; }
+#endif
+static int validFormat(const LiveProgRuntimeFormat *f)
+{ return f && isfinite(f->effectiveRate) && f->effectiveRate>0 && f->frameCapacity>0 && f->channels==2; }
+static LiveProgRuntimeResult controlEnter(LiveProgRuntime *r)
+{
+    unsigned int expected=0;
+    if(atomic_compare_exchange_strong_explicit(&r->admission,&expected,CONTROL,memory_order_acquire,memory_order_relaxed)) return LIVEPROG_RUNTIME_OK;
+    return expected&CLOSING ? LIVEPROG_RUNTIME_CLOSED : LIVEPROG_RUNTIME_BUSY;
+}
+static void controlLeave(LiveProgRuntime *r)
+{ atomic_fetch_and_explicit(&r->admission,~(unsigned int)CONTROL,memory_order_release); }
+LiveProgRuntime *LiveProgRuntimeCreate(unsigned int slots,const LiveProgRuntimeFormat *format)
+{
+    if(slots<1 || slots>4 || !validFormat(format)) return NULL;
+    LiveProgRuntime *r=calloc(1,sizeof(*r));if(!r) return NULL;
+    atomic_init(&r->admission,0);
+    if(!atomic_is_lock_free(&r->admission)) { free(r);return NULL; }
+    r->bank=LiveProgBankCreate(slots,format->effectiveRate);
+    if(!r->bank) { free(r);return NULL; }
+    r->slots=slots;r->format=*format;r->revision=1;return r;
+}
+LiveProgProcessingLease *LiveProgProcessingLeaseCreate(void)
+{ return calloc(1,sizeof(LiveProgProcessingLease)); }
+LiveProgRuntimeResult LiveProgProcessingLeaseDestroy(LiveProgProcessingLease **out)
+{
+    if(!out || !*out) return LIVEPROG_RUNTIME_OK;
+    if((*out)->owner) return LIVEPROG_RUNTIME_BUSY;
+    free(*out);*out=NULL;return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeTryAcquire(LiveProgRuntime *r,LiveProgProcessingLease *lease)
+{
+    if(!r || !lease || lease->owner) return LIVEPROG_RUNTIME_INVALID;
+    unsigned int expected=0;
+    if(!atomic_compare_exchange_strong_explicit(&r->admission,&expected,PROCESSING,memory_order_acquire,memory_order_relaxed))
+        return expected&CLOSING ? LIVEPROG_RUNTIME_CLOSED : LIVEPROG_RUNTIME_BUSY;
+    lease->owner=r;lease->format=r->format;lease->revision=r->revision;r->activeLease=lease;
+    return LIVEPROG_RUNTIME_OK;
+}
+LiveProgProcessResult LiveProgProcessingLeaseProcessSlot(LiveProgProcessingLease *lease,unsigned int slot,float *left,float *right,size_t frames)
+{
+    if(!lease || !lease->owner || !left || !right || !frames) return LIVEPROG_PROCESS_REJECTED;
+    LiveProgRuntime *r=lease->owner;
+    if(r->activeLease!=lease || slot>=r->slots) return LIVEPROG_PROCESS_REJECTED;
+    if(frames>lease->format.frameCapacity) {
+        for(size_t i=0;i<lease->format.frameCapacity;i++) left[i]=right[i]=0;
+        return LIVEPROG_PROCESS_REJECTED;
+    }
+    return LiveProgBankProcessSlot(r->bank,slot,left,right,frames);
+}
+LiveProgRuntimeResult LiveProgProcessingLeaseRelease(LiveProgProcessingLease *lease)
+{
+    if(!lease || !lease->owner) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntime *r=lease->owner;
+    if(r->activeLease!=lease) return LIVEPROG_RUNTIME_INVALID;
+    r->activeLease=NULL;lease->owner=NULL;
+    /* Last access to r: closing control owner may destroy after this release. */
+    atomic_fetch_and_explicit(&r->admission,~(unsigned int)PROCESSING,memory_order_release);
+    return LIVEPROG_RUNTIME_OK;
+}
+static void loadDiagnostic(int *loadResult,char *error,size_t size,int code,const char *message)
+{
+    if(loadResult) *loadResult=code;
+    if(error && size) snprintf(error,size,"%s",message);
+}
+LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,int *loadResult,char *error,size_t errorSize)
+{
+    if(!r || slot>=r->slots || !source || !out || *out) {
+        loadDiagnostic(loadResult,error,errorSize,-9,"Invalid LiveProg bank, slot or source");return LIVEPROG_RUNTIME_INVALID;
+    }
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    float rate=r->format.effectiveRate;uint64_t revision=r->revision;controlLeave(r);
+    LiveProgCandidate *candidate=NULL;
+#ifdef JDSP_TEST_HOOKS
+    if(failNextCandidateAllocation) failNextCandidateAllocation=0;
+    else
+#endif
+    candidate=calloc(1,sizeof(*candidate));
+    if(!candidate) { loadDiagnostic(loadResult,error,errorSize,-7,"Failed to allocate LiveProg candidate");return LIVEPROG_RUNTIME_FAILED; }
+    int code=LiveProgProgramPrepare(rate,source,1,&candidate->program,error,errorSize);
+    if(loadResult) *loadResult=code;
+    if(code<0) {
+        if(error && errorSize && !error[0]) snprintf(error,errorSize,"LiveProg preparation failed (%d)",code);
+        free(candidate);return LIVEPROG_RUNTIME_FAILED;
+    }
+    candidate->owner=r;candidate->slot=slot;candidate->revision=revision;r->outstanding++;*out=candidate;
+    return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimePublish(LiveProgRuntime *r,LiveProgCandidate **out)
+{
+    if(!r || !out || !*out || (*out)->owner!=r) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    LiveProgCandidate *c=*out;
+    if(c->revision!=r->revision) result=LIVEPROG_RUNTIME_STALE;
+    else if(r->revision==UINT64_MAX) result=LIVEPROG_RUNTIME_REJECTED;
+    else if(!LiveProgBankExchangePrepared(r->bank,c->slot,c->program)) result=LIVEPROG_RUNTIME_REJECTED;
+    else { r->revision++;r->outstanding--;c->next=r->retired;r->retired=c;*out=NULL; }
+    controlLeave(r);return result;
+}
+LiveProgRuntimeResult LiveProgCandidateDiscard(LiveProgCandidate **out)
+{
+    if(!out || !*out) return LIVEPROG_RUNTIME_OK;
+    LiveProgCandidate *c=*out;LiveProgProgramDestroy(c->program);c->owner->outstanding--;free(c);*out=NULL;
+    return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeReclaim(LiveProgRuntime *r,size_t *reclaimed)
+{
+    if(!r) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgCandidate *c=r->retired;r->retired=NULL;size_t count=0;
+    while(c) { LiveProgCandidate *next=c->next;LiveProgProgramDestroy(c->program);free(c);c=next;count++; }
+    if(reclaimed) *reclaimed=count;
+    return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeBeginClose(LiveProgRuntime *r)
+{
+    if(!r) return LIVEPROG_RUNTIME_INVALID;
+    atomic_fetch_or_explicit(&r->admission,CLOSING,memory_order_acq_rel);return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeDestroy(LiveProgRuntime **out)
+{
+    if(!out || !*out) return LIVEPROG_RUNTIME_OK;
+    LiveProgRuntime *r=*out;
+    if(!(atomic_load_explicit(&r->admission,memory_order_acquire)&CLOSING)) return LIVEPROG_RUNTIME_INVALID;
+    if(r->outstanding) return LIVEPROG_RUNTIME_BUSY;
+    unsigned int expected=CLOSING;
+    if(!atomic_compare_exchange_strong_explicit(&r->admission,&expected,CLOSING|CONTROL,memory_order_acquire,memory_order_relaxed)) return LIVEPROG_RUNTIME_BUSY;
+    LiveProgRuntimeReclaim(r,NULL);LiveProgBankDestroy(r->bank);free(r);*out=NULL;return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeGetInfo(LiveProgRuntime *r,LiveProgRuntimeInfo *info)
+{
+    if(!r || !info) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    *info=(LiveProgRuntimeInfo){r->slots,r->format,r->revision};controlLeave(r);return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimeGetSlotInfo(LiveProgRuntime *r,unsigned int slot,LiveProgSlotInfo *info)
+{
+    if(!r || slot>=r->slots || !info) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    int ok=LiveProgBankGetSlotInfo(r->bank,slot,info);controlLeave(r);return ok ? LIVEPROG_RUNTIME_OK : LIVEPROG_RUNTIME_REJECTED;
+}
+LiveProgRuntimeResult LiveProgRuntimeGetVariable(LiveProgRuntime *r,unsigned int slot,const char *name,float *value)
+{
+    if(!r || slot>=r->slots || !name || !value) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    int ok=LiveProgBankGetVariable(r->bank,slot,name,value);controlLeave(r);return ok ? LIVEPROG_RUNTIME_OK : LIVEPROG_RUNTIME_REJECTED;
+}
+LiveProgRuntimeResult LiveProgRuntimeSetEnabled(LiveProgRuntime *r,unsigned int slot,int enabled)
+{
+    if(!r || slot>=r->slots) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    LiveProgSlotInfo info;LiveProgBankGetSlotInfo(r->bank,slot,&info);
+    if(enabled && !info.loaded) result=LIVEPROG_RUNTIME_REJECTED;
+    else if(info.enabled!=!!enabled) {
+        if(r->revision==UINT64_MAX) result=LIVEPROG_RUNTIME_REJECTED;
+        else { LiveProgBankSetEnabled(r->bank,slot,enabled);r->revision++; }
+    }
+    controlLeave(r);return result;
+}

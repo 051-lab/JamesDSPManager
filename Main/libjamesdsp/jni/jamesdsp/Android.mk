@@ -17,6 +17,7 @@ LOCAL_SRC_FILES := \
 	jdsp/Effects/stereoEnhancement.c \
 	jdsp/Effects/reverb.c \
 	jdsp/Effects/liveprogWrapper.c jdsp/Effects/liveprogBank.c \
+	jdsp/Effects/liveprogRuntime.c \
 	jdsp/Effects/multimodalEQ.c \
 	jdsp/Effects/dynamic.c \
 	jdsp/Effects/dbb.c \

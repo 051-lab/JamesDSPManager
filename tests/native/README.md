@@ -134,3 +134,30 @@ BankLoad still uses unrestricted EEL; the opt-in static/no-worker profile reject
 builtin eval/evalFile and ThreadInit/Create/Join/MutexLock/MutexUnlock through
 compiler function validation, before any init executes. This limited profile is
 not a real-time sandbox or general builtin concurrency certificate.
+
+## Leased runtime candidate
+
+`Effects/liveprogRuntime.h` is an opt-in opaque facade; existing bank/host APIs
+remain unchanged. One host serializes control calls and candidate ownership.
+A reusable control-allocated lease covers an explicit whole-bank slot chain.
+TryAcquire makes one lock-free atomic attempt; unsupported atomics fail creation.
+Publication/getters/control mutations return BUSY while leased. Prepare captures
+format/revision, then compiles and initializes outside admission ownership.
+Only static/no-worker candidates are accepted by this facade; broader script
+resource, builtin-global and latency behavior remain unverified.
+
+Publication checks owner/revision and consumes only on success, preserving enable
+and resetting the replaced slot's defaults. Its preallocated container retires
+the old program. Reclaim runs on control side, including while a later lease
+processes the replacement. Release never compiles, destroys or joins workers.
+BeginClose stops new admission; an existing lease can finish. Destroy requires
+closed idle, no outstanding candidates, and externally stopped future callers.
+Opaque handle ownership and callback/JNI/controller pointer lifetime remain host
+responsibilities; stale pointers are not made safe by the admission state.
+
+The lease uses captured planar-stereo capacity. Over-capacity requests silence
+only min(requested frames,capacity), do not execute EEL and never grow buffers;
+callers provide valid storage for that prefix. Valid disabled/unloaded slots
+bypass unchanged. Failed acquisition receives no buffers; adapters must define
+fallback audio before adoption. This facade boundary does not certify production
+capacity/nonfinite corpus cases, whole effect callbacks or platform integrations.
