@@ -13,6 +13,11 @@ if(JDSP_ENABLE_SANITIZERS)
     add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
+# These trailing target options override inherited CFLAGS/Release fast-math:
+# finite-value validation must survive optimization in production and probes.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-fno-fast-math -fno-finite-math-only)
+endif()
 # Source enumeration matches the existing ViPER native harness, without JNI.
 set(core "${CMAKE_CURRENT_LIST_DIR}/../../Main/libjamesdsp/jni/jamesdsp/jdsp")
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${core}/*.c")
@@ -56,3 +61,6 @@ target_link_libraries(engine_initialization PRIVATE probe_support)
 add_test(NAME engine_initialization COMMAND engine_initialization)
 add_executable(four_stage_probe four_stage_probe.c)
 target_link_libraries(four_stage_probe PRIVATE probe_support)
+add_executable(floating_point_mode floating_point_mode_test.c)
+target_link_libraries(floating_point_mode PRIVATE probe_support)
+add_test(NAME floating_point_mode COMMAND floating_point_mode)

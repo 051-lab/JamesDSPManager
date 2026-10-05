@@ -35,3 +35,10 @@ load/enable outcome, operation sequence and native status. Diagnostics use stder
 The ecosystem evaluator supplies the checked-in source and verifies all values.
 Input validation bounds source bytes, frame count and total frames; a native
 failure or malformed/incomplete observation cannot certify the scenario.
+
+All native targets apply trailing `-fno-fast-math -fno-finite-math-only` on
+GCC/Clang, overriding inherited `-Ofast`/fast-math assumptions. The
+`floating_point_mode` runtime regression checks NaN and both infinities using
+volatile reads, so NDEBUG and finite-only optimization cannot fabricate a pass.
+Verify a hostile inherited configuration with a separate Release directory and
+`-DCMAKE_C_FLAGS="-Ofast -ffast-math -ffinite-math-only"`; its full suite must pass.
