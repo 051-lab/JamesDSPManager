@@ -972,10 +972,20 @@ void JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 		jdsp->p24_from_i32 = p24_from_i32_big_endian;
 	}
 	//
-	if (pthread_mutex_init(&jdsp->m_in_processing, NULL) != 0)
-		jdsp->isMutexSuccess = 0;
-	else
-		jdsp->isMutexSuccess = 1;
+#ifdef _WIN32
+    /* The existing CRITICAL_SECTION shim already supports nested ownership. */
+    jdsp->isMutexSuccess = pthread_mutex_init(&jdsp->m_in_processing, NULL) == 0;
+#else
+    /* Rate refresh invokes effect helpers that acquire this same mutex. */
+    pthread_mutexattr_t processingAttributes;
+    jdsp->isMutexSuccess = 0;
+    if (pthread_mutexattr_init(&processingAttributes) == 0)
+    {
+        if (pthread_mutexattr_settype(&processingAttributes, PTHREAD_MUTEX_RECURSIVE) == 0)
+            jdsp->isMutexSuccess = pthread_mutex_init(&jdsp->m_in_processing, &processingAttributes) == 0;
+        pthread_mutexattr_destroy(&processingAttributes);
+    }
+#endif
 	// Init buffer
 	jdsp->blockSize = n;
 	jdsp->blockSizeMax = n;
@@ -1147,8 +1157,7 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp, float new_sample_rate, int forceRe
 		jdsp->tube.postgain = postgain;
 		jdsp->tube.harmonicGain = harmonicGain;
 	}
-	if (jdsp->eel.vmFs)
-		*jdsp->eel.vmFs = jdsp->fs;
+	LiveProgRefreshSampleRatePaused(jdsp, jdsp->fs, forceRefresh);
 	JLimiterRefreshSampleRate(jdsp);
 	JamesDSPRefreshBlob(jdsp, jdsp->fs);
 	if (forceRefresh)

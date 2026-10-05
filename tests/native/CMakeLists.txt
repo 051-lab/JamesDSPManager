@@ -79,3 +79,9 @@ endif()
 add_executable(parameter_lifecycle parameter_lifecycle_test.c probe_support.c)
 target_link_libraries(parameter_lifecycle PRIVATE jdsp_core_test_hooks)
 add_test(NAME parameter_lifecycle COMMAND parameter_lifecycle)
+
+add_executable(rate_lifecycle rate_lifecycle_test.c)
+target_link_libraries(rate_lifecycle PRIVATE probe_support)
+add_test(NAME rate_lifecycle COMMAND rate_lifecycle)
+
+set_tests_properties(rate_lifecycle PROPERTIES TIMEOUT 60)

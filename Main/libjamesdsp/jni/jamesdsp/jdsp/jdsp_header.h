@@ -660,6 +660,8 @@ extern const char* checkErrorCode(int errCode);
 extern void LiveProgConstructor(JamesDSPLib *jdsp);
 extern void LiveProgDestructor(JamesDSPLib *jdsp);
 extern int LiveProgStringParser(JamesDSPLib *jdsp, char *eelCode, char *errorBuffer, size_t errorBufferSize);
+// Caller holds the processing mutex; effectiveRate is the native DSP rate.
+extern int LiveProgRefreshSampleRatePaused(JamesDSPLib *jdsp, float effectiveRate, int force);
 extern LiveProgParameterResult LiveProgSetParameter(JamesDSPLib *jdsp, const char *name, float value);
 #ifdef JDSP_TEST_HOOKS
 extern void LiveProgFailNextOverrideAllocationForTests(void);

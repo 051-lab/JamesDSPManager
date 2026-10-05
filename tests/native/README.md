@@ -42,3 +42,45 @@ GCC/Clang, overriding inherited `-Ofast`/fast-math assumptions. The
 volatile reads, so NDEBUG and finite-only optimization cannot fabricate a pass.
 Verify a hostile inherited configuration with a separate Release directory and
 `-DCMAKE_C_FLAGS="-Ofast -ffast-math -ffinite-math-only"`; its full suite must pass.
+
+
+## Parameter and effective-rate lifecycle candidate
+
+`LiveProgSetParameter` returns `LIVEPROG_PARAMETER_APPLIED` (1),
+`LIVEPROG_PARAMETER_RELOAD_REQUIRED` (2), or `LIVEPROG_PARAMETER_REJECTED` (0).
+The existing boolean `LiveProgSetVariable` wrapper returns 1 only for APPLIED.
+A loaded program without executable slider code requires an explicit reload;
+its running value is not mutated by either setter. Existing variables are
+resolved case-insensitively through enumeration, without registration. Finite
+user values only: srate, samplesblock, spl0 and spl1 are reserved in all cases.
+Accepted values are owned by their compiled program. Invalid replacement keeps
+the old program and overrides; valid replacement starts with its own defaults.
+This changes internal layout and legacy setter semantics; rebuild consumers and
+check their UI/reload handling before adoption.
+
+`LiveProgRefreshSampleRatePaused(dsp, effectiveRate, force)` requires the caller
+to hold `jdsp_lock`. The controller calls it after selecting its native DSP rate.
+A changed effective rate (or forced refresh) executes init, restores accepted
+host overrides, then executes slider. Init-owned history resets by this policy.
+The POSIX processing mutex supports recursive ownership because controller
+refresh calls effect helpers that acquire it again; this remains mutex-based
+processing. The existing Windows critical-section shim is left intact.
+An unchanged non-forced rate is a no-op; refreshing a disabled loaded program
+preserves disable/active flags. The helper rejects non-positive/non-finite rates
+before mutating LiveProg; this does not certify validation of every controller
+format input. Device and effective rates remain distinct when ASRC is enabled.
+
+`parameter_lifecycle` verifies setter/rejection/reload/allocation behavior and
+50 cleanup cycles using a separate test-hook production-source library.
+`rate_lifecycle` verifies ordering, literal rate-derived values, history resets,
+invalid rates, replacements, disabled programs, and real controller ASRC/direct
+transitions, including the spectral interpolator terminal-point regression
+exposed by forced compressor preparation. Test hooks are absent from `jdsp_core_baseline` and ordinary probes.
+The bundled diagnostic formatter uses its aligned-access option so invalid
+compilation does not introduce recoverable alignment faults.
+
+These tests supplement the portable baseline. They do not execute the shared
+parameter/rate corpus through its operation adapter, prove four-slot behavior,
+or certify lock-free processing, publication/retirement, compiler-global
+serialization, production capacity, sample nonfinite accounting, Windows/MSVC,
+platform devices, or listening quality. Consumers remain unadopted.

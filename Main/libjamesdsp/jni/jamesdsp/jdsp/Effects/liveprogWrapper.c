@@ -399,6 +399,31 @@ done:
     return result;
 }
 
+int LiveProgRefreshSampleRatePaused(JamesDSPLib *jdsp, float effectiveRate, int force)
+{
+    if (!jdsp || !isfinite(effectiveRate) || effectiveRate <= 0)
+        return 0;
+    LiveProg *pg = &jdsp->eel;
+    if (!pg->vmFs)
+        return 1;
+    if (*pg->vmFs == effectiveRate && !force)
+        return 1;
+    *pg->vmFs = effectiveRate;
+    if (!pg->compileSucessfully)
+        return 1;
+    if (pg->codehandleInit)
+        NSEEL_code_execute(pg->codehandleInit);
+    for (LiveProgParameterOverride *node = pg->hostOverrides; node; node = node->next)
+    {
+        float *variable = LiveProgExistingVariable(pg, node->name);
+        if (variable)
+            *variable = node->value;
+    }
+    if (pg->codehandleSlider)
+        NSEEL_code_execute(pg->codehandleSlider);
+    return 1;
+}
+
 int LiveProgSetVariable(JamesDSPLib *jdsp, const char *name, float value)
 {
     return LiveProgSetParameter(jdsp, name, value) == LIVEPROG_PARAMETER_APPLIED;
