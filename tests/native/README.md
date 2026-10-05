@@ -1,0 +1,22 @@
+# Portable core baseline
+
+Optional POSIX CMake build of the production C source set beneath
+`Main/libjamesdsp/jni/jamesdsp/jdsp`, matching ViPER's native harness enumeration
+and excluding JNI. No Android application build or source relocation is needed.
+
+Configure with `cmake -S tests/native -B <external-output> -DCMAKE_BUILD_TYPE=Debug`,
+build with `cmake --build <external-output> --parallel 4`, and run
+`ctest --test-dir <external-output> --output-on-failure --no-tests=error`.
+Repeat in a separate Release directory. Sanitizers default on for GCC/Clang;
+address/undefined failures are fatal. The legacy GCC diagnostic allowances do
+not relax sanitizers. Windows requires a separately validated platform shim.
+
+The minimal fixture owns only its VM, mutex and caller-prepared stereo buffers;
+it is not a full engine or a claim of callback allocation/capacity safety.
+Variable observation enumerates the VM without registering missing variables.
+The intentional failed-check test proves checks remain active under NDEBUG;
+CTest expects only this deliberate nonzero exit, never sanitizer recovery.
+
+Initial source: a577e4df2a30828da8c38bb8ada54bdbd894d09c (JamesDSPManager).
+Build output records the compiler and CMake flags; package reports record source
+revision and scope. No consumer adopts this candidate automatically.
