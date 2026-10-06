@@ -170,3 +170,9 @@ Rate changes and forced refresh use init -> restore overrides -> slider for ever
 loaded slot, including disabled slots. Capacity-only changes preserve history.
 Every effective change rejects revision overflow before mutation. Control-side
 EEL execution excludes new leases; it is not a whole-interpreter latency guarantee.
+
+The hook-only lifecycle observer reports actual init/restore/slider completion
+from the shared implementation, with UINT_MAX for detached candidates. It is
+thread-local and absent from ordinary builds. Callbacks must return normally
+and never reenter control/compiler APIs; the probe owns slot attribution during
+its isolated load operation. These observations do not alter source scripts.

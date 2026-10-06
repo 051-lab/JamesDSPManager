@@ -30,6 +30,13 @@ struct LiveProgParameterOverride
     char name[];
 };
 #ifdef JDSP_TEST_HOOKS
+static _Thread_local LiveProgLifecycleObserverForTests lifecycleObserver;
+static _Thread_local void *lifecycleObserverOpaque;
+void LiveProgProgramSetLifecycleObserverForTests(LiveProgLifecycleObserverForTests observer,void *opaque)
+{ lifecycleObserver=observer;lifecycleObserverOpaque=opaque; }
+static void lifecycleObserved(unsigned int slot,const char *event)
+{ if(lifecycleObserver) lifecycleObserver(slot,event,lifecycleObserverOpaque); }
+#define LIFECYCLE_OBSERVED(slot,event) lifecycleObserved(slot,event)
 static _Thread_local int liveProgFailOverrideAllocation;
 static _Thread_local unsigned int liveProgFailAfterSections=UINT_MAX;
 void LiveProgProgramFailAfterSectionsForTests(unsigned int completed)
@@ -38,6 +45,10 @@ void LiveProgFailNextOverrideAllocationForTests(void)
 {
     liveProgFailOverrideAllocation = 1;
 }
+#endif
+
+#ifndef JDSP_TEST_HOOKS
+#define LIFECYCLE_OBSERVED(slot,event) ((void)0)
 #endif
 
 enum
@@ -235,10 +246,14 @@ static int LiveProgLoadCode(LiveProg *pg, float sampleRate, const char *codeText
 		return -3;
     if(++completed==failAfter) return -7;
 
-	if (pg->codehandleInit)
+	if (pg->codehandleInit) {
 		NSEEL_code_execute(pg->codehandleInit);
-	if (pg->codehandleSlider)
+        LIFECYCLE_OBSERVED(UINT_MAX,"init");
+    }
+	if (pg->codehandleSlider) {
 		NSEEL_code_execute(pg->codehandleSlider);
+        LIFECYCLE_OBSERVED(UINT_MAX,"slider");
+    }
 	pg->compileSucessfully = 1;
 	return 1;
 }
@@ -435,6 +450,7 @@ LiveProgParameterResult LiveProgBankSetParameter(LiveProgBank *bank, unsigned in
     node->value = value;
     *variable = value;
     NSEEL_code_execute(pg->codehandleSlider);
+    LIFECYCLE_OBSERVED(slot,"slider");
     result = LIVEPROG_PARAMETER_APPLIED;
 done:
     return result;
@@ -449,12 +465,13 @@ int LiveProgBankRefreshRate(LiveProgBank *bank, float effectiveRate, int force)
         LiveProg *pg=&bank->slots[slot];
         *pg->vmFs=effectiveRate;
         if (!pg->compileSucessfully) continue;
-        if (pg->codehandleInit) NSEEL_code_execute(pg->codehandleInit);
+        if (pg->codehandleInit) { NSEEL_code_execute(pg->codehandleInit);LIFECYCLE_OBSERVED(slot,"init"); }
         for (LiveProgParameterOverride *node=pg->hostOverrides; node; node=node->next) {
             float *variable=LiveProgExistingVariable(pg,node->name);
             if (variable) *variable=node->value;
         }
-        if (pg->codehandleSlider) NSEEL_code_execute(pg->codehandleSlider);
+        LIFECYCLE_OBSERVED(slot,"restore-parameters");
+        if (pg->codehandleSlider) { NSEEL_code_execute(pg->codehandleSlider);LIFECYCLE_OBSERVED(slot,"slider"); }
     }
     return 1;
 }

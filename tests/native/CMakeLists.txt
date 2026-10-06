@@ -128,3 +128,8 @@ add_executable(runtime_controls runtime_controls_test.c)
 target_link_libraries(runtime_controls PRIVATE jdsp_core_test_hooks)
 add_test(NAME runtime_controls COMMAND runtime_controls)
 set_tests_properties(runtime_controls PROPERTIES TIMEOUT 120)
+
+add_executable(lifecycle_observer lifecycle_observer_test.c)
+target_link_libraries(lifecycle_observer PRIVATE jdsp_core_test_hooks)
+add_test(NAME lifecycle_observer COMMAND lifecycle_observer)
+set_tests_properties(lifecycle_observer PROPERTIES TIMEOUT 120)

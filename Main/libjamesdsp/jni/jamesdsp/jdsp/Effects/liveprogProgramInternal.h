@@ -13,6 +13,9 @@ int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,
 LiveProgParameterResult LiveProgBankCheckParameter(LiveProgBank *bank,unsigned int slot,
     const char *name,float value);
 #ifdef JDSP_TEST_HOOKS
+typedef void (*LiveProgLifecycleObserverForTests)(unsigned int slot,const char *event,void *opaque);
+/* Thread-local; callback returns normally and never reenters control/compiler. */
+void LiveProgProgramSetLifecycleObserverForTests(LiveProgLifecycleObserverForTests observer,void *opaque);
 void LiveProgProgramFailAfterSectionsForTests(unsigned int completed);
 #endif
 #endif
