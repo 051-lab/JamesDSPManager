@@ -176,3 +176,14 @@ from the shared implementation, with UINT_MAX for detached candidates. It is
 thread-local and absent from ordinary builds. Callbacks must return normally
 and never reenter control/compiler APIs; the probe owns slot attribution during
 its isolated load operation. These observations do not alter source scripts.
+
+`operation_probe --request PATH` executes the bounded JDSP_OPERATION_V1 request
+protocol through the opt-in shared runtime and emits observations only. Sources
+are exact sibling source-N.eel files; assertions stay in the Python evaluator.
+All request/source validation precedes runtime creation. Semantic script/parameter
+rejections are observations; infrastructure failures return nonzero and unwind.
+One preallocated lease processes ascending slots0..3 per requested block. Public
+snapshots and actual hook-only lifecycle events are captured after release. This
+probe links the separately identified hook variant, while four_stage_probe keeps
+its ordinary-library identity. Fixture capacity never certifies production effect
+buffers, processing allocation behavior or pre-sanitization nonfinite accounting.
