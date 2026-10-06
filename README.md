@@ -150,3 +150,13 @@ silence execute no samples. Counters persist across reload and format changes,
 saturate rather than wrap, and are copied only through control admission. The
 public legacy bank API retains its existing finite-output behavior. General EEL
 resource/latency safety and platform/compiler-mode adoption remain unverified.
+
+The strict POSIX harness also builds `audio_block_probe` against the ordinary
+library. Its source/input-only CLI observes sized whole-chain processing, every
+output/tail/guard cell, copied script history, raw production statistics and
+thread-local GNU linker-wrapped allocator calls. Each run first counts a deliberate
+control-side allocation and free. Measurement surrounds only ProcessBlock, after
+lease acquisition and before release. Fixture storage and compilation stay outside
+that window; complete JSON is emitted after runtime cleanup. This evidence covers
+the maintained static arithmetic fixtures and wrapped C entry points; libc-internal
+allocations, arbitrary builtins, other effects and product callbacks remain unverified.
