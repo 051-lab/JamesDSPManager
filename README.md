@@ -132,3 +132,13 @@ The engine frame is based on Antti S. Lankila's DSPManager.
 
 #### More Credit
 1. Matlab, a great tool that do all sort of modelling
+
+The opt-in runtime now also accepts an explicitly sized `LiveProgAudioBlock`.
+The host guarantees real writable, aligned, disjoint planar channel storage.
+The whole-chain call validates declarations, processes slots in ascending order
+under one lease, and leaves the unused tail untouched. Over-capacity submissions
+with adequate writable storage clear every submitted frame before any EEL runs,
+return CAPACITY_SILENCED and count once. Invalid declarations touch nothing.
+The old ProcessSlot API retains its bounded-prefix storage contract. Copied
+admission-protected statistics are cumulative/saturating and do not change the
+format revision. This is not product buffer preparation or callback certification.

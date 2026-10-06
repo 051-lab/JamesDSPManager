@@ -21,6 +21,7 @@ struct LiveProgRuntime {
     LiveProgRuntimeFormat format;
     uint64_t revision;
     LiveProgProcessingLease *activeLease;
+    LiveProgProcessingStats processingStats;
     /* These lists/counts are control-owned, never touched by processing. */
     size_t outstanding;
     LiveProgCandidate *retired;
@@ -82,6 +83,42 @@ LiveProgProcessResult LiveProgProcessingLeaseProcessSlot(LiveProgProcessingLease
         return LIVEPROG_PROCESS_REJECTED;
     }
     return LiveProgBankProcessSlot(r->bank,slot,left,right,frames);
+}
+static int validBlock(const LiveProgAudioBlock *block)
+{
+    if(!block || !block->left || !block->right || !block->frames ||
+       block->frames>block->writableFrames || block->writableFrames>SIZE_MAX/sizeof(float)) return 0;
+    size_t bytes=block->writableFrames*sizeof(float);
+    uintptr_t left=(uintptr_t)block->left,right=(uintptr_t)block->right;
+    if(left%_Alignof(float) || right%_Alignof(float)) return 0;
+    if(bytes>UINTPTR_MAX-left || bytes>UINTPTR_MAX-right) return 0;
+    return left+bytes<=right || right+bytes<=left;
+}
+LiveProgAudioBlockResult LiveProgProcessingLeaseProcessBlock(LiveProgProcessingLease *lease,
+    const LiveProgAudioBlock *block,unsigned int *processedSlots)
+{
+    if(!lease || !lease->owner || lease->owner->activeLease!=lease || !validBlock(block))
+        return LIVEPROG_BLOCK_INVALID;
+    LiveProgRuntime *r=lease->owner;
+    unsigned int mask=0;
+    if(block->frames>lease->format.frameCapacity) {
+        for(size_t i=0;i<block->frames;i++) block->left[i]=block->right[i]=0;
+        if(r->processingStats.overflowBlockCount<UINT64_MAX) r->processingStats.overflowBlockCount++;
+        if(processedSlots) *processedSlots=0;
+        return LIVEPROG_BLOCK_CAPACITY_SILENCED;
+    }
+    for(unsigned int slot=0;slot<r->slots;slot++) {
+        LiveProgProcessResult result=LiveProgBankProcessSlot(r->bank,slot,block->left,block->right,block->frames);
+        if(result==LIVEPROG_PROCESS_PROCESSED) mask|=1u<<slot;
+    }
+    if(processedSlots) *processedSlots=mask;
+    return mask ? LIVEPROG_BLOCK_PROCESSED : LIVEPROG_BLOCK_BYPASSED;
+}
+LiveProgRuntimeResult LiveProgRuntimeGetProcessingStats(LiveProgRuntime *r,LiveProgProcessingStats *stats)
+{
+    if(!r || !stats) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    *stats=r->processingStats;controlLeave(r);return LIVEPROG_RUNTIME_OK;
 }
 LiveProgRuntimeResult LiveProgProcessingLeaseRelease(LiveProgProcessingLease *lease)
 {

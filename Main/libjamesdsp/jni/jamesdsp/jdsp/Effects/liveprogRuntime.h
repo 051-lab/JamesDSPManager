@@ -20,6 +20,12 @@ typedef enum { LIVEPROG_RUNTIME_INVALID=-1, LIVEPROG_RUNTIME_BUSY=0,
     LIVEPROG_RUNTIME_REJECTED=-4, LIVEPROG_RUNTIME_FAILED=-5 } LiveProgRuntimeResult;
 typedef struct { float effectiveRate;size_t frameCapacity;unsigned int channels; } LiveProgRuntimeFormat;
 typedef struct { unsigned int slotCount;LiveProgRuntimeFormat format;uint64_t revision; } LiveProgRuntimeInfo;
+/* Host guarantees real writable storage for both disjoint channel spans.
+ * The runtime validates the declaration, not C object provenance/lifetime. */
+typedef struct { float *left,*right;size_t frames,writableFrames; } LiveProgAudioBlock;
+typedef enum { LIVEPROG_BLOCK_INVALID=-1,LIVEPROG_BLOCK_BYPASSED=0,
+    LIVEPROG_BLOCK_PROCESSED=1,LIVEPROG_BLOCK_CAPACITY_SILENCED=2 } LiveProgAudioBlockResult;
+typedef struct { uint64_t overflowBlockCount,nonfiniteSampleCount; } LiveProgProcessingStats;
 LiveProgRuntime *LiveProgRuntimeCreate(unsigned int slots,const LiveProgRuntimeFormat *format);
 /* Allocate reusable lease storage on control side, before processing. */
 LiveProgProcessingLease *LiveProgProcessingLeaseCreate(void);
@@ -30,6 +36,18 @@ LiveProgRuntimeResult LiveProgRuntimeTryAcquire(LiveProgRuntime *runtime,LivePro
  * disabled/unloaded slots bypass. Failed acquisition has no buffers to silence. */
 LiveProgProcessResult LiveProgProcessingLeaseProcessSlot(LiveProgProcessingLease *lease,
     unsigned int slot,float *left,float *right,size_t frames);
+/* Sized whole-chain API. Invalid declarations touch nothing, including mask.
+ * Valid overflow clears exactly submitted frames before any EEL runs; counted
+ * once per call. In-capacity processing leaves storage after frames untouched.
+ * Optional mask receives bits of actually processed slots, or zero for bypass
+ * and capacity silence. No compile/allocation/reclamation or admission wait. */
+LiveProgAudioBlockResult LiveProgProcessingLeaseProcessBlock(LiveProgProcessingLease *lease,
+    const LiveProgAudioBlock *block,unsigned int *processedSlots);
+/* Admission-protected copy. Failure leaves output untouched. Counters persist
+ * across reload/format changes and saturate at UINT64_MAX. Overflow counts sized
+ * block calls only; the legacy prefix-only API does not certify full silence. */
+LiveProgRuntimeResult LiveProgRuntimeGetProcessingStats(LiveProgRuntime *runtime,
+    LiveProgProcessingStats *stats);
 LiveProgRuntimeResult LiveProgProcessingLeaseRelease(LiveProgProcessingLease *lease);
 /* out must start NULL; loadResult receives legacy load codes when attempted.
  * Prepare compiles/initializes outside admission. All control calls, including

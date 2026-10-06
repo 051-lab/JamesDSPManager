@@ -141,3 +141,8 @@ target_compile_definitions(operation_probe_protocol PRIVATE JDSP_OPERATION_PROBE
 target_link_libraries(operation_probe_protocol PRIVATE jdsp_core_test_hooks)
 add_test(NAME operation_probe_protocol COMMAND operation_probe_protocol)
 set_tests_properties(operation_probe_protocol PROPERTIES TIMEOUT 120)
+
+add_executable(runtime_audio_block runtime_audio_block_test.c)
+target_link_libraries(runtime_audio_block PRIVATE jdsp_core_test_hooks)
+add_test(NAME runtime_audio_block COMMAND runtime_audio_block)
+set_tests_properties(runtime_audio_block PROPERTIES TIMEOUT 120)
