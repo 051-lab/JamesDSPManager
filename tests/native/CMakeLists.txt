@@ -146,3 +146,8 @@ add_executable(runtime_audio_block runtime_audio_block_test.c)
 target_link_libraries(runtime_audio_block PRIVATE jdsp_core_test_hooks)
 add_test(NAME runtime_audio_block COMMAND runtime_audio_block)
 set_tests_properties(runtime_audio_block PROPERTIES TIMEOUT 120)
+
+add_executable(runtime_output_accounting runtime_output_accounting_test.c)
+target_link_libraries(runtime_output_accounting PRIVATE jdsp_core_test_hooks)
+add_test(NAME runtime_output_accounting COMMAND runtime_output_accounting)
+set_tests_properties(runtime_output_accounting PROPERTIES TIMEOUT 120)

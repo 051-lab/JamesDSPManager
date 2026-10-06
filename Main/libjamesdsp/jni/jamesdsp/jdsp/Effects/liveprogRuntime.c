@@ -73,6 +73,15 @@ LiveProgRuntimeResult LiveProgRuntimeTryAcquire(LiveProgRuntime *r,LiveProgProce
     lease->owner=r;lease->format=r->format;lease->revision=r->revision;r->activeLease=lease;
     return LIVEPROG_RUNTIME_OK;
 }
+static void addCount(uint64_t *total,uint64_t delta)
+{ *total=delta>UINT64_MAX-*total ? UINT64_MAX : *total+delta; }
+static LiveProgProcessResult processCounted(LiveProgRuntime *r,unsigned slot,float *left,float *right,size_t frames)
+{
+    uint64_t nonfinite=0;
+    LiveProgProcessResult result=LiveProgBankProcessSlotCounted(r->bank,slot,left,right,frames,&nonfinite);
+    addCount(&r->processingStats.nonfiniteSampleCount,nonfinite);
+    return result;
+}
 LiveProgProcessResult LiveProgProcessingLeaseProcessSlot(LiveProgProcessingLease *lease,unsigned int slot,float *left,float *right,size_t frames)
 {
     if(!lease || !lease->owner || !left || !right || !frames) return LIVEPROG_PROCESS_REJECTED;
@@ -82,7 +91,7 @@ LiveProgProcessResult LiveProgProcessingLeaseProcessSlot(LiveProgProcessingLease
         for(size_t i=0;i<lease->format.frameCapacity;i++) left[i]=right[i]=0;
         return LIVEPROG_PROCESS_REJECTED;
     }
-    return LiveProgBankProcessSlot(r->bank,slot,left,right,frames);
+    return processCounted(r,slot,left,right,frames);
 }
 static int validBlock(const LiveProgAudioBlock *block)
 {
@@ -103,12 +112,12 @@ LiveProgAudioBlockResult LiveProgProcessingLeaseProcessBlock(LiveProgProcessingL
     unsigned int mask=0;
     if(block->frames>lease->format.frameCapacity) {
         for(size_t i=0;i<block->frames;i++) block->left[i]=block->right[i]=0;
-        if(r->processingStats.overflowBlockCount<UINT64_MAX) r->processingStats.overflowBlockCount++;
+        addCount(&r->processingStats.overflowBlockCount,1);
         if(processedSlots) *processedSlots=0;
         return LIVEPROG_BLOCK_CAPACITY_SILENCED;
     }
     for(unsigned int slot=0;slot<r->slots;slot++) {
-        LiveProgProcessResult result=LiveProgBankProcessSlot(r->bank,slot,block->left,block->right,block->frames);
+        LiveProgProcessResult result=processCounted(r,slot,block->left,block->right,block->frames);
         if(result==LIVEPROG_PROCESS_PROCESSED) mask|=1u<<slot;
     }
     if(processedSlots) *processedSlots=mask;
@@ -259,6 +268,12 @@ LiveProgRuntimeResult LiveProgRuntimeConfigure(LiveProgRuntime *r,const LiveProg
     controlLeave(r);return result;
 }
 #ifdef JDSP_TEST_HOOKS
+LiveProgRuntimeResult LiveProgRuntimeSetProcessingStatsForTests(LiveProgRuntime *r,const LiveProgProcessingStats *stats)
+{
+    if(!r || !stats) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    r->processingStats=*stats;controlLeave(r);return LIVEPROG_RUNTIME_OK;
+}
 LiveProgRuntimeResult LiveProgRuntimeSetRevisionForTests(LiveProgRuntime *r,uint64_t revision)
 {
     if(!r || !revision) return LIVEPROG_RUNTIME_INVALID;

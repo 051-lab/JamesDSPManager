@@ -1,6 +1,10 @@
 #ifndef JDSP_LIVEPROG_PROGRAM_INTERNAL_H
 #define JDSP_LIVEPROG_PROGRAM_INTERNAL_H
 #include "liveprogBank.h"
+#include <stdint.h>
+/* Raw scalar count is captured before the shared loop sanitizes output. */
+LiveProgProcessResult LiveProgBankProcessSlotCounted(LiveProgBank *bank,
+    unsigned int slot,float *left,float *right,size_t frames,uint64_t *nonfiniteCount);
 /* Private control-side ownership. Exchange requires complete bank exclusion.
  * On success the container owns the old program. Never destroy on audio side. */
 typedef struct LiveProgPreparedProgram LiveProgPreparedProgram;

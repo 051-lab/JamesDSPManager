@@ -79,6 +79,8 @@ LiveProgRuntimeResult LiveProgRuntimeSetParameter(LiveProgRuntime *runtime,unsig
 LiveProgRuntimeResult LiveProgRuntimeConfigure(LiveProgRuntime *runtime,
     const LiveProgRuntimeFormat *format,int force);
 #ifdef JDSP_TEST_HOOKS
+LiveProgRuntimeResult LiveProgRuntimeSetProcessingStatsForTests(LiveProgRuntime *runtime,
+    const LiveProgProcessingStats *stats);
 LiveProgRuntimeResult LiveProgRuntimeSetRevisionForTests(LiveProgRuntime *runtime,uint64_t revision);
 void LiveProgRuntimeFailNextCandidateAllocationForTests(void);
 #endif

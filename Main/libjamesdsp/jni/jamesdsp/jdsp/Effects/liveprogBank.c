@@ -478,7 +478,11 @@ int LiveProgBankRefreshRate(LiveProgBank *bank, float effectiveRate, int force)
 
 LiveProgProcessResult LiveProgBankProcessSlot(LiveProgBank *bank, unsigned int slot,
                                              float *left, float *right, size_t n)
+{ return LiveProgBankProcessSlotCounted(bank,slot,left,right,n,NULL); }
+LiveProgProcessResult LiveProgBankProcessSlotCounted(LiveProgBank *bank,unsigned int slot,
+    float *left,float *right,size_t n,uint64_t *nonfiniteCount)
 {
+    if(nonfiniteCount) *nonfiniteCount=0;
     if (!bank || slot>=bank->slotCount || !left || !right || !n) return LIVEPROG_PROCESS_REJECTED;
     LiveProg *eel=&bank->slots[slot];
     if (!eel->compileSucessfully || !eel->enabled) return LIVEPROG_PROCESS_BYPASSED;
@@ -487,8 +491,14 @@ LiveProgProcessResult LiveProgBankProcessSlot(LiveProgBank *bank, unsigned int s
     for(size_t i=0;i<n;i++) {
         *eel->input1=left[i]; *eel->input2=right[i];
         NSEEL_code_execute(eel->codehandleProcess);
-        left[i]=isfinite(*eel->input1) ? *eel->input1 : 0;
-        right[i]=isfinite(*eel->input2) ? *eel->input2 : 0;
+        float rawLeft=*eel->input1,rawRight=*eel->input2;
+        int finiteLeft=isfinite(rawLeft),finiteRight=isfinite(rawRight);
+        if(nonfiniteCount) {
+            if(!finiteLeft && *nonfiniteCount<UINT64_MAX) (*nonfiniteCount)++;
+            if(!finiteRight && *nonfiniteCount<UINT64_MAX) (*nonfiniteCount)++;
+        }
+        left[i]=finiteLeft ? rawLeft : 0;
+        right[i]=finiteRight ? rawRight : 0;
     }
     return LIVEPROG_PROCESS_PROCESSED;
 }

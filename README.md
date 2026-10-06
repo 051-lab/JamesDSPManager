@@ -142,3 +142,11 @@ return CAPACITY_SILENCED and count once. Invalid declarations touch nothing.
 The old ProcessSlot API retains its bounded-prefix storage contract. Copied
 admission-protected statistics are cumulative/saturating and do not change the
 format revision. This is not product buffer preparation or callback certification.
+
+Runtime nonfinite statistics count each produced invalid scalar immediately after
+sample execution, before per-slot sanitization. Both the sized chain and valid
+legacy lease slot calls accumulate these events; disabled slots and capacity
+silence execute no samples. Counters persist across reload and format changes,
+saturate rather than wrap, and are copied only through control admission. The
+public legacy bank API retains its existing finite-output behavior. General EEL
+resource/latency safety and platform/compiler-mode adoption remain unverified.
