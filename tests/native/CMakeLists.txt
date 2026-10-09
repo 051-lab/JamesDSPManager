@@ -170,3 +170,8 @@ add_executable(shared_parser shared_parser_test.c)
 target_link_libraries(shared_parser PRIVATE jdsp_core_test_hooks)
 add_test(NAME shared_parser COMMAND shared_parser)
 set_tests_properties(shared_parser PROPERTIES TIMEOUT 120)
+
+add_executable(runtime_diagnostics runtime_diagnostics_test.c)
+target_link_libraries(runtime_diagnostics PRIVATE jdsp_core_test_hooks)
+add_test(NAME runtime_diagnostics COMMAND runtime_diagnostics)
+set_tests_properties(runtime_diagnostics PROPERTIES TIMEOUT 120)

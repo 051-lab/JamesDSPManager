@@ -139,15 +139,14 @@ LiveProgRuntimeResult LiveProgProcessingLeaseRelease(LiveProgProcessingLease *le
     atomic_fetch_and_explicit(&r->admission,~(unsigned int)PROCESSING,memory_order_release);
     return LIVEPROG_RUNTIME_OK;
 }
-static void loadDiagnostic(int *loadResult,char *error,size_t size,int code,const char *message)
+static void prepareDiagnostic(LiveProgDiagnostic *d,int code,LiveProgDiagnosticKind kind,const char *message)
 {
-    if(loadResult) *loadResult=code;
-    if(error && size) snprintf(error,size,"%s",message);
+    if(d) { memset(d,0,sizeof(*d));d->kind=kind;d->loadResult=code;snprintf(d->message,sizeof(d->message),"%s",message); }
 }
-LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,int *loadResult,char *error,size_t errorSize)
+LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,LiveProgDiagnostic *diagnostic)
 {
     if(!r || slot>=r->slots || !source || !out || *out) {
-        loadDiagnostic(loadResult,error,errorSize,-9,"Invalid LiveProg bank, slot or source");return LIVEPROG_RUNTIME_INVALID;
+        prepareDiagnostic(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,"Invalid LiveProg bank, slot or source");return LIVEPROG_RUNTIME_INVALID;
     }
     LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
     float rate=r->format.effectiveRate;uint64_t revision=r->revision;controlLeave(r);
@@ -157,16 +156,23 @@ LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *r,unsigned int slo
     else
 #endif
     candidate=calloc(1,sizeof(*candidate));
-    if(!candidate) { loadDiagnostic(loadResult,error,errorSize,-7,"Failed to allocate LiveProg candidate");return LIVEPROG_RUNTIME_FAILED; }
-    int code=LiveProgProgramPrepare(rate,source,1,&candidate->program,error,errorSize);
-    if(loadResult) *loadResult=code;
-    if(code<0) {
-        if(error && errorSize && !error[0]) snprintf(error,errorSize,"LiveProg preparation failed (%d)",code);
-        free(candidate);return LIVEPROG_RUNTIME_FAILED;
-    }
+    if(!candidate) { prepareDiagnostic(diagnostic,-7,LIVEPROG_DIAGNOSTIC_ALLOCATION,"Failed to allocate LiveProg candidate");return LIVEPROG_RUNTIME_FAILED; }
+    int code=LiveProgProgramPrepareWithDiagnostic(rate,source,1,&candidate->program,diagnostic);
+    if(code<0) { free(candidate);return LIVEPROG_RUNTIME_FAILED; }
     candidate->owner=r;candidate->slot=slot;candidate->revision=revision;r->outstanding++;*out=candidate;
     return LIVEPROG_RUNTIME_OK;
 }
+LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,int *loadResult,char *error,size_t errorSize)
+{
+    LiveProgDiagnostic d;
+    LiveProgRuntimeResult result=LiveProgRuntimePrepareWithDiagnostic(r,slot,source,out,&d);
+    if(result!=LIVEPROG_RUNTIME_BUSY && result!=LIVEPROG_RUNTIME_CLOSED) {
+        if(loadResult) *loadResult=d.loadResult;
+        if(error && errorSize) snprintf(error,errorSize,"%s",d.message);
+    }
+    return result;
+}
+
 LiveProgRuntimeResult LiveProgRuntimePublish(LiveProgRuntime *r,LiveProgCandidate **out)
 {
     if(!r || !out || !*out || (*out)->owner!=r) return LIVEPROG_RUNTIME_INVALID;

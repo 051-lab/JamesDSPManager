@@ -7281,6 +7281,7 @@ static NSEEL_CODEHANDLE NSEEL_code_compile_ex_impl(NSEEL_VMCTX _ctx, const char 
 	void *curtabptr = NULL;
 	int32_t had_err = 0;
 	if (!ctx) return 0;
+	ctx->last_error_line = 0;
 	ctx->directValueCache = 0;
 	ctx->gotEndOfInput = 0;
 	if (compile_flags & NSEEL_CODE_COMPILE_FLAG_COMMONFUNCS_RESET)
@@ -7606,10 +7607,12 @@ static NSEEL_CODEHANDLE NSEEL_code_compile_ex_impl(NSEEL_VMCTX _ctx, const char 
 					else byteoffs = (int32_t)(_expression_end - _expression);
 				}
 				if (byteoffs < 0) byteoffs = 0;
-				linenumber = findLineNumber(_expression, byteoffs) + 1;
+				int64_t diagnosticLine = (int64_t)findLineNumber(_expression, byteoffs) + 1 + (int64_t)lineoffs;
+				ctx->last_error_line = diagnosticLine > 0 && diagnosticLine <= INT32_MAX ? (int32_t)diagnosticLine : 0;
+				linenumber = ctx->last_error_line;
 				if (ctx->gotEndOfInput & 4)
 				{
-					stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %smissing ) or ]", linenumber + lineoffs, cur_err);
+					stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %smissing ) or ]", linenumber, cur_err);
 				}
 				else
 				{
@@ -7629,11 +7632,11 @@ static NSEEL_CODEHANDLE NSEEL_code_compile_ex_impl(NSEEL_VMCTX _ctx, const char 
 					if (right_amt_nospace < 1) right_amt_nospace = 1;
 					// display left_amt >>>> right_amt_nospace
 					if (left_amt_nospace > 0)
-						stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %s'%.*s <!> %.*s'", linenumber + lineoffs, cur_err,
+						stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %s'%.*s <!> %.*s'", linenumber, cur_err,
 							left_amt_nospace, p - left_amt_nospace,
 							right_amt_nospace, p);
 					else
-						stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %s'%.*s'", linenumber + lineoffs, cur_err, right_amt_nospace, p);
+						stbsp_snprintf(ctx->last_error_string, sizeof(ctx->last_error_string), "%d: %s'%.*s'", linenumber, cur_err, right_amt_nospace, p);
 				}
 			}
 			startpts = NULL;
@@ -7780,6 +7783,9 @@ int32_t NSEEL_code_geterror_flag(NSEEL_VMCTX ctx)
 	if (c) return (c->gotEndOfInput ? 1 : 0);
 	return 0;
 }
+int32_t NSEEL_code_geterror_line(NSEEL_VMCTX ctx)
+{ return ctx ? ((compileContext*)ctx)->last_error_line : 0; }
+
 char *NSEEL_code_getcodeerror(NSEEL_VMCTX ctx)
 {
 	compileContext *c = (compileContext*)ctx;

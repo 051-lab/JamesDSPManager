@@ -195,3 +195,13 @@ logical line after spaces/tabs, and may carry trailing whitespace or // comments
 Unknown/malformed headers now reject with -8 instead of silently losing code.
 The new scanner source is listed in Manager Android.mk; Android builds and
 consumer adoption remain separate gates.
+
+`LiveProgBankLoadWithDiagnostic` and `LiveProgRuntimePrepareWithDiagnostic`
+return an optional caller-owned `LiveProgDiagnostic`. Locations are one-based;
+zero means unavailable. Parser failures identify the offending original marker;
+compile failures identify the section, relative compiler line and mapped original
+source line. Empty sample sections identify their marker with relative line zero.
+Legacy APIs delegate to the same preparation and retain section-relative compiler
+message prefixes. BUSY/CLOSED leave diagnostics and legacy outputs untouched.
+`runtime_diagnostics` checks all four sections, CRLF/reordering, EOF, copy lifetime,
+compiler offset/reset, allocation unwind, admission and tiny message buffers.

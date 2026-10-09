@@ -1,6 +1,7 @@
 #ifndef JDSP_LIVEPROG_BANK_H
 #define JDSP_LIVEPROG_BANK_H
 #include <stddef.h>
+#include "liveprogDiagnostic.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,6 +26,7 @@ LiveProgBank *LiveProgBankCreate(unsigned int slotCount,float effectiveRate);
 void LiveProgBankDestroy(LiveProgBank *bank);
 unsigned int LiveProgBankSlotCount(const LiveProgBank *bank);
 int LiveProgBankLoad(LiveProgBank *bank,unsigned int slot,const char *source,char *errorBuffer,size_t errorBufferSize);
+int LiveProgBankLoadWithDiagnostic(LiveProgBank *bank,unsigned int slot,const char *source,LiveProgDiagnostic *diagnostic);
 int LiveProgBankSetEnabled(LiveProgBank *bank,unsigned int slot,int enabled);
 LiveProgParameterResult LiveProgBankSetParameter(LiveProgBank *bank,unsigned int slot,const char *name,float value);
 int LiveProgBankRefreshRate(LiveProgBank *bank,float effectiveRate,int force);

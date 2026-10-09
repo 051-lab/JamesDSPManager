@@ -222,24 +222,33 @@ void LiveProgProgramDestroy(LiveProgPreparedProgram *program)
     free(program);
 }
 
-int LiveProgProgramPrepare(float rate,const char *source,int restricted,
-    LiveProgPreparedProgram **out,char *errorBuffer,size_t errorBufferSize)
+static void diagnosticSet(LiveProgDiagnostic *d,int result,LiveProgDiagnosticKind kind,
+    LiveProgSection section,size_t sourceLine,size_t sectionLine,const char *message)
+{
+    if(!d) return;
+    memset(d,0,sizeof(*d));d->kind=kind;d->section=section;d->loadResult=result;
+    d->sourceLine=sourceLine;d->sectionLine=sectionLine;
+    if(message) snprintf(d->message,sizeof(d->message),"%s",message);
+}
+int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic)
 {
     unsigned int failAfter=UINT_MAX;
 #ifdef JDSP_TEST_HOOKS
     failAfter=liveProgFailAfterSections;liveProgFailAfterSections=UINT_MAX;
 #endif
-    if(errorBuffer && errorBufferSize) errorBuffer[0]=0;
     if(!out || *out || !source || !isfinite(rate) || rate<=0 || (restricted!=0 && restricted!=1)) {
-        if(errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"Invalid LiveProg bank, slot or source");
+        diagnosticSet(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,LIVEPROG_SECTION_NONE,0,0,"Invalid LiveProg bank, slot or source");
         return LIVEPROG_LOAD_INVALID_ARGUMENT;
     }
     LiveProgSourceSection sections[LIVEPROG_SOURCE_SECTION_COUNT];
-    LiveProgDiagnostic diagnostic;
-    int result=LiveProgSourceParse(source,sections,&diagnostic);
-    if(result<0 && errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"%s",diagnostic.message);
+    LiveProgDiagnostic local;
+    int result=LiveProgSourceParse(source,sections,&local);
     char *codeText[LIVEPROG_SOURCE_SECTION_COUNT]={0};
     LiveProgPreparedProgram *candidate=NULL;
+    if(result>0 && !sections[3].hasCode) {
+        result=-3;diagnosticSet(&local,result,LIVEPROG_DIAGNOSTIC_COMPILE,LIVEPROG_SECTION_SAMPLE,sections[3].markerLine,0,"Empty @sample section");
+    }
     if(result>0) {
         for(int i=0;i<LIVEPROG_SOURCE_SECTION_COUNT;i++) {
             codeText[i]=LiveProgCopySection(&sections[i]);
@@ -251,18 +260,31 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
             else {
                 candidate->rate=rate;
                 if(restricted) NSEEL_VM_SetFunctionValidator(candidate->state.vm,LiveProgStaticFunctionValidator,NULL);
-                result=LiveProgLoadCode(&candidate->state,rate,codeText[LIVEPROG_SECTION_INIT-1],
-                    codeText[LIVEPROG_SECTION_SLIDER-1],codeText[LIVEPROG_SECTION_BLOCK-1],codeText[LIVEPROG_SECTION_SAMPLE-1],failAfter);
-                if(result<0) {
-                    const char *error=NSEEL_code_getcodeerror(candidate->state.vm);
-                    if(error && errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"%s",error);
+                result=LiveProgLoadCode(&candidate->state,rate,codeText[0],codeText[1],codeText[2],codeText[3],failAfter);
+                if(result<0 && result!=-7) {
+                    int index=result==-1?0:result==-4?1:result==-5?2:3;
+                    int32_t relative=NSEEL_code_geterror_line(candidate->state.vm);
+                    size_t span=1;for(size_t n=0;n<sections[index].length;n++)if(sections[index].start[n]=='\n')span++;
+                    size_t sectionLine=relative>0 && (size_t)relative<=span?(size_t)relative:0;
+                    size_t sourceLine=sectionLine?sections[index].bodyLine+sectionLine-1:0;
+                    const char *message=NSEEL_code_getcodeerror(candidate->state.vm);
+                    diagnosticSet(&local,result,LIVEPROG_DIAGNOSTIC_COMPILE,(LiveProgSection)(index+1),sourceLine,sectionLine,message?message:checkErrorCode(result));
                 }
             }
         }
     }
+    if(result==-7) diagnosticSet(&local,result,LIVEPROG_DIAGNOSTIC_ALLOCATION,LIVEPROG_SECTION_NONE,0,0,"Failed to allocate LiveProg program");
     for(int i=0;i<LIVEPROG_SOURCE_SECTION_COUNT;i++) free(codeText[i]);
-    if(result>0) *out=candidate;
+    if(result>0) {*out=candidate;diagnosticSet(&local,1,LIVEPROG_DIAGNOSTIC_NONE,LIVEPROG_SECTION_NONE,0,0,NULL);}
     else LiveProgProgramDestroy(candidate);
+    if(diagnostic) *diagnostic=local;
+    return result;
+}
+int LiveProgProgramPrepare(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,char *error,size_t size)
+{
+    LiveProgDiagnostic d;int result=LiveProgProgramPrepareWithDiagnostic(rate,source,restricted,out,&d);
+    if(error && size) snprintf(error,size,"%s",d.message);
     return result;
 }
 
@@ -276,17 +298,22 @@ int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,LiveProgPr
     return 1;
 }
 
-int LiveProgBankLoad(LiveProgBank *bank,unsigned int slot,const char *source,char *error,size_t size)
+int LiveProgBankLoadWithDiagnostic(LiveProgBank *bank,unsigned int slot,const char *source,LiveProgDiagnostic *diagnostic)
 {
-    if(error && size) error[0]=0;
     if(!bank || slot>=bank->slotCount || !source) {
-        if(error && size) snprintf(error,size,"Invalid LiveProg bank, slot or source");
+        diagnosticSet(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,LIVEPROG_SECTION_NONE,0,0,"Invalid LiveProg bank, slot or source");
         return LIVEPROG_LOAD_INVALID_ARGUMENT;
     }
     LiveProgPreparedProgram *candidate=NULL;
-    int result=LiveProgProgramPrepare(bank->effectiveRate,source,0,&candidate,error,size);
+    int result=LiveProgProgramPrepareWithDiagnostic(bank->effectiveRate,source,0,&candidate,diagnostic);
     if(result>0) LiveProgBankExchangePrepared(bank,slot,candidate);
     LiveProgProgramDestroy(candidate);
+    return result;
+}
+int LiveProgBankLoad(LiveProgBank *bank,unsigned int slot,const char *source,char *error,size_t size)
+{
+    LiveProgDiagnostic d;int result=LiveProgBankLoadWithDiagnostic(bank,slot,source,&d);
+    if(error && size) snprintf(error,size,"%s",d.message);
     return result;
 }
 

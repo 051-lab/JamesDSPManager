@@ -10,6 +10,8 @@ LiveProgProcessResult LiveProgBankProcessSlotCounted(LiveProgBank *bank,
 typedef struct LiveProgPreparedProgram LiveProgPreparedProgram;
 int LiveProgProgramPrepare(float rate,const char *source,int restricted,
     LiveProgPreparedProgram **out,char *error,size_t errorSize);
+int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic);
 void LiveProgProgramDestroy(LiveProgPreparedProgram *program);
 int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,
     LiveProgPreparedProgram *program);

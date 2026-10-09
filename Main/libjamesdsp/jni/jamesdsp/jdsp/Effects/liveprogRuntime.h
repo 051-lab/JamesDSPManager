@@ -54,6 +54,9 @@ LiveProgRuntimeResult LiveProgProcessingLeaseRelease(LiveProgProcessingLease *le
  * the complete prepare call, must be serialized by the host. */
 LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *runtime,unsigned int slot,
     const char *source,LiveProgCandidate **out,int *loadResult,char *error,size_t errorSize);
+/* Optional caller-owned diagnostic. BUSY/CLOSED leave it untouched. */
+LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *runtime,unsigned int slot,
+    const char *source,LiveProgCandidate **out,LiveProgDiagnostic *diagnostic);
 /* Publish consumes only on OK; any failure retains candidate. Preserves enable,
  * resets only replaced slot defaults/overrides, retires old state without free. */
 LiveProgRuntimeResult LiveProgRuntimePublish(LiveProgRuntime *runtime,LiveProgCandidate **candidate);
