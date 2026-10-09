@@ -205,3 +205,14 @@ Legacy APIs delegate to the same preparation and retain section-relative compile
 message prefixes. BUSY/CLOSED leave diagnostics and legacy outputs untouched.
 `runtime_diagnostics` checks all four sections, CRLF/reordering, EOF, copy lifetime,
 compiler offset/reset, allocation unwind, admission and tiny message buffers.
+
+`parser_probe` links the ordinary production library and receives only source,
+optional active source, capacity, frames and finite decimal stereo input. It
+records actual loads, enable/configure calls, full frame output and owned
+section/source diagnostics with copied runtime/slot/history snapshots. With a
+baseline it processes before and after replacement; rejected loads retain their
+actual failure and active-state snapshot. Serialization follows successful
+candidate/retirement/lease/runtime cleanup. `parser_probe_protocol` exercises
+real reordered/rejected/alternate sources, bounded CLI input and output failure.
+The independent package evaluator interprets three bounded corpus profiles;
+this probe supplies no expected outcome, case name or preservation label.
