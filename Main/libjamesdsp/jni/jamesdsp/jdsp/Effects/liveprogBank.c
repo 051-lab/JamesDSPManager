@@ -1,5 +1,6 @@
 #include "liveprogBank.h"
 #include "liveprogProgramInternal.h"
+#include "liveprogSourceInternal.h"
 #include "eel2/eelCommon.h"
 #include <ctype.h>
 #include <math.h>
@@ -51,92 +52,9 @@ void LiveProgFailNextOverrideAllocationForTests(void)
 #define LIFECYCLE_OBSERVED(slot,event) ((void)0)
 #endif
 
-enum
-{
-	LIVEPROG_SECTION_NONE = -1,
-	LIVEPROG_SECTION_INIT,
-	LIVEPROG_SECTION_SLIDER,
-	LIVEPROG_SECTION_BLOCK,
-	LIVEPROG_SECTION_SAMPLE,
-	LIVEPROG_SECTION_COUNT,
-	LIVEPROG_SECTION_OTHER
-};
-
-typedef struct
-{
-	const char *start;
-	size_t length;
-	int present;
-} LiveProgSourceSection;
-
-static int LiveProgSectionAtLine(const char *line, const char *lineEnd)
-{
-	while (line < lineEnd && (*line == ' ' || *line == '\t'))
-		line++;
-	if (line >= lineEnd || *line != '@')
-		return LIVEPROG_SECTION_NONE;
-
-	const char *name = ++line;
-	while (line < lineEnd && (isalnum((unsigned char)*line) || *line == '_'))
-		line++;
-	const size_t nameLength = (size_t)(line - name);
-	if (!nameLength)
-		return LIVEPROG_SECTION_NONE;
-
-	while (line < lineEnd && (*line == ' ' || *line == '\t' || *line == '\r'))
-		line++;
-	if (line < lineEnd && !(line + 1 < lineEnd && line[0] == '/' && line[1] == '/'))
-		return LIVEPROG_SECTION_NONE;
-
-	if (nameLength == 4 && !strncmp(name, "init", nameLength))
-		return LIVEPROG_SECTION_INIT;
-	if (nameLength == 6 && !strncmp(name, "slider", nameLength))
-		return LIVEPROG_SECTION_SLIDER;
-	if (nameLength == 5 && !strncmp(name, "block", nameLength))
-		return LIVEPROG_SECTION_BLOCK;
-	if (nameLength == 6 && !strncmp(name, "sample", nameLength))
-		return LIVEPROG_SECTION_SAMPLE;
-	return LIVEPROG_SECTION_OTHER;
-}
-
-static int LiveProgSplitSource(const char *source, LiveProgSourceSection sections[LIVEPROG_SECTION_COUNT])
-{
-	memset(sections, 0, sizeof(LiveProgSourceSection) * LIVEPROG_SECTION_COUNT);
-	const char *end = source + strlen(source);
-	const char *line = source;
-	int currentSection = LIVEPROG_SECTION_NONE;
-
-	while (line < end)
-	{
-		const char *newLine = memchr(line, '\n', (size_t)(end - line));
-		const char *lineEnd = newLine ? newLine : end;
-		const int section = LiveProgSectionAtLine(line, lineEnd);
-		if (section != LIVEPROG_SECTION_NONE)
-		{
-			if (currentSection >= 0 && currentSection < LIVEPROG_SECTION_COUNT)
-				sections[currentSection].length = (size_t)(line - sections[currentSection].start);
-			currentSection = LIVEPROG_SECTION_NONE;
-
-			if (section >= 0 && section < LIVEPROG_SECTION_COUNT)
-			{
-				if (sections[section].present)
-					return -6;
-				sections[section].present = 1;
-				sections[section].start = newLine ? newLine + 1 : end;
-				currentSection = section;
-			}
-		}
-		line = newLine ? newLine + 1 : end;
-	}
-
-	if (currentSection >= 0 && currentSection < LIVEPROG_SECTION_COUNT)
-		sections[currentSection].length = (size_t)(end - sections[currentSection].start);
-	return sections[LIVEPROG_SECTION_SAMPLE].present ? 1 : -2;
-}
-
 static char *LiveProgCopySection(const LiveProgSourceSection *section)
 {
-	if (!section->present)
+	if (!section->present || !section->hasCode)
 		return 0;
 	char *copy = (char*)calloc(section->length + 1, sizeof(char));
 	if (copy && section->length)
@@ -274,6 +192,8 @@ const char* checkErrorCode(int errCode)
 		return "Syntax error at @block section";
 	case -6:
 		return "Duplicate LiveProg section";
+	case -8:
+		return "Unsupported or malformed LiveProg section";
 	case -7:
 		return "Failed to allocate LiveProg source sections";
 	case LIVEPROG_LOAD_INVALID_ARGUMENT:
@@ -314,14 +234,16 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
         if(errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"Invalid LiveProg bank, slot or source");
         return LIVEPROG_LOAD_INVALID_ARGUMENT;
     }
-    LiveProgSourceSection sections[LIVEPROG_SECTION_COUNT];
-    int result=LiveProgSplitSource(source,sections);
-    char *codeText[LIVEPROG_SECTION_COUNT]={0};
+    LiveProgSourceSection sections[LIVEPROG_SOURCE_SECTION_COUNT];
+    LiveProgDiagnostic diagnostic;
+    int result=LiveProgSourceParse(source,sections,&diagnostic);
+    if(result<0 && errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"%s",diagnostic.message);
+    char *codeText[LIVEPROG_SOURCE_SECTION_COUNT]={0};
     LiveProgPreparedProgram *candidate=NULL;
     if(result>0) {
-        for(int i=0;i<LIVEPROG_SECTION_COUNT;i++) {
+        for(int i=0;i<LIVEPROG_SOURCE_SECTION_COUNT;i++) {
             codeText[i]=LiveProgCopySection(&sections[i]);
-            if(sections[i].present && !codeText[i]) { result=-7;break; }
+            if(sections[i].present && sections[i].hasCode && !codeText[i]) { result=-7;break; }
         }
         if(result>0) {
             candidate=calloc(1,sizeof(*candidate));
@@ -329,8 +251,8 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
             else {
                 candidate->rate=rate;
                 if(restricted) NSEEL_VM_SetFunctionValidator(candidate->state.vm,LiveProgStaticFunctionValidator,NULL);
-                result=LiveProgLoadCode(&candidate->state,rate,codeText[LIVEPROG_SECTION_INIT],
-                    codeText[LIVEPROG_SECTION_SLIDER],codeText[LIVEPROG_SECTION_BLOCK],codeText[LIVEPROG_SECTION_SAMPLE],failAfter);
+                result=LiveProgLoadCode(&candidate->state,rate,codeText[LIVEPROG_SECTION_INIT-1],
+                    codeText[LIVEPROG_SECTION_SLIDER-1],codeText[LIVEPROG_SECTION_BLOCK-1],codeText[LIVEPROG_SECTION_SAMPLE-1],failAfter);
                 if(result<0) {
                     const char *error=NSEEL_code_getcodeerror(candidate->state.vm);
                     if(error && errorBuffer && errorBufferSize) snprintf(errorBuffer,errorBufferSize,"%s",error);
@@ -338,7 +260,7 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
             }
         }
     }
-    for(int i=0;i<LIVEPROG_SECTION_COUNT;i++) free(codeText[i]);
+    for(int i=0;i<LIVEPROG_SOURCE_SECTION_COUNT;i++) free(codeText[i]);
     if(result>0) *out=candidate;
     else LiveProgProgramDestroy(candidate);
     return result;

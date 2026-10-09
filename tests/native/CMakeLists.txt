@@ -165,3 +165,8 @@ target_link_options(audio_block_probe_protocol PRIVATE ${audio_wrap_options})
 target_link_libraries(audio_block_probe_protocol PRIVATE jdsp_core_baseline)
 add_test(NAME audio_block_probe_protocol COMMAND audio_block_probe_protocol $<TARGET_FILE:audio_block_probe>)
 set_tests_properties(audio_block_probe_protocol PROPERTIES TIMEOUT 120)
+
+add_executable(shared_parser shared_parser_test.c)
+target_link_libraries(shared_parser PRIVATE jdsp_core_test_hooks)
+add_test(NAME shared_parser COMMAND shared_parser)
+set_tests_properties(shared_parser PROPERTIES TIMEOUT 120)

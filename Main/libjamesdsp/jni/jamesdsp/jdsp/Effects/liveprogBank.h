@@ -18,7 +18,7 @@ typedef enum { LIVEPROG_PARAMETER_REJECTED=0, LIVEPROG_PARAMETER_APPLIED=1,
                LIVEPROG_PARAMETER_RELOAD_REQUIRED=2 } LiveProgParameterResult;
 typedef enum { LIVEPROG_PROCESS_REJECTED=-1, LIVEPROG_PROCESS_BYPASSED=0,
                LIVEPROG_PROCESS_PROCESSED=1 } LiveProgProcessResult;
-enum { LIVEPROG_LOAD_INVALID_ARGUMENT=-9 };
+enum { LIVEPROG_LOAD_INVALID_ARGUMENT=-9, LIVEPROG_LOAD_UNSUPPORTED_SECTION=-8 };
 typedef struct { int loaded,enabled; size_t variableCount,overrideCount;
                  float effectiveRate; } LiveProgSlotInfo;
 LiveProgBank *LiveProgBankCreate(unsigned int slotCount,float effectiveRate);

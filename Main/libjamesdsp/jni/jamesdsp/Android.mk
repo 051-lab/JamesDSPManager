@@ -16,7 +16,8 @@ LOCAL_SRC_FILES := \
 	jdsp/Effects/vacuumTube.c \
 	jdsp/Effects/stereoEnhancement.c \
 	jdsp/Effects/reverb.c \
-	jdsp/Effects/liveprogWrapper.c jdsp/Effects/liveprogBank.c \
+	jdsp/Effects/liveprogWrapper.c jdsp/Effects/liveprogSourceInternal.c \
+	jdsp/Effects/liveprogBank.c \
 	jdsp/Effects/liveprogRuntime.c \
 	jdsp/Effects/multimodalEQ.c \
 	jdsp/Effects/dynamic.c \

@@ -187,3 +187,11 @@ snapshots and actual hook-only lifecycle events are captured after release. This
 probe links the separately identified hook variant, while four_stage_probe keeps
 its ordinary-library identity. Fixture capacity never certifies production effect
 buffers, processing allocation behavior or pre-sanitization nonfinite accounting.
+
+`shared_parser` exercises the common lexical section scanner, original LF/CRLF
+slices, invalid marker locations, comment/string handling, optional no-op
+sections and preservation after rejected loads. Headers are lowercase, begin a
+logical line after spaces/tabs, and may carry trailing whitespace or // comments.
+Unknown/malformed headers now reject with -8 instead of silently losing code.
+The new scanner source is listed in Manager Android.mk; Android builds and
+consumer adoption remain separate gates.
