@@ -34,7 +34,7 @@ static void test_lexical_markers_and_empty_sections(void){
  LiveProgBank*b=LiveProgBankCreate(1,48000);char e[256];CHECK(b&&LiveProgBankLoad(b,0,s,e,sizeof(e))==1);
  CHECK(LiveProgBankLoad(b,0,"@sample\n /* blank */ // blank",e,sizeof(e))==-3);CHECK(LiveProgBankLoad(b,0,"@sample",e,sizeof(e))==-3);
  CHECK(LiveProgBankLoad(b,0,"@slider\nx=(;\n@sample\nspl0=1;",e,sizeof(e))==-4);
- CHECK(LiveProgSourceParse("@sample\n/* unfinished",a,&d)==1&&a[3].hasCode);LiveProgBankDestroy(b);
+ CHECK(LiveProgSourceParse("@sample\n/* unfinished",a,&d)==-3&&d.kind==LIVEPROG_DIAGNOSTIC_COMPILE&&d.sourceLine==2&&d.sectionLine==1);LiveProgBankDestroy(b);
 }
 static void test_parser_failure_preserves_loaded_bank(void){
  LiveProgBank*b=LiveProgBankCreate(1,48000);char e[256];CHECK(b&&LiveProgBankLoad(b,0,"@init\ngain=.5; blocks=0; samples=0;\n@slider\nx=gain;\n@block\nblocks+=1;\n@sample\nsamples+=1; spl0*=gain; spl1*=gain;",e,sizeof(e))==1);CHECK(LiveProgBankSetEnabled(b,0,1));CHECK(LiveProgBankSetParameter(b,0,"gain",.75f)==1);
@@ -43,4 +43,22 @@ static void test_parser_failure_preserves_loaded_bank(void){
  for(size_t n=0;n<4;n++){CHECK(LiveProgBankLoad(b,0,badSources[n],e,sizeof(e))<0);CHECK(LiveProgBankGetSlotInfo(b,0,&after));CHECK(after.loaded==before.loaded&&after.enabled==before.enabled&&after.variableCount==before.variableCount&&after.overrideCount==before.overrideCount&&after.effectiveRate==before.effectiveRate);CHECK(value(b,"gain")==.75f&&value(b,"blocks")==1&&value(b,"samples")==1);}
  CHECK(observed==0);LiveProgProgramSetLifecycleObserverForTests(NULL,NULL);l=.2f;r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1);CHECK(fabsf(l-.15f)<1e-5f&&fabsf(r+.3f)<1e-5f&&value(b,"blocks")==2&&value(b,"samples")==2);LiveProgBankDestroy(b);
 }
-int main(void){test_headers_and_original_slices();test_invalid_marker_locations();test_lexical_markers_and_empty_sections();test_parser_failure_preserves_loaded_bank();return 0;}
+static void test_unclosed_comment_replacement_is_rejected(void){
+ LiveProgBank*b=LiveProgBankCreate(1,48000);CHECK(b);LiveProgDiagnostic d;CHECK(LiveProgBankLoadWithDiagnostic(b,0,"@init\ngain=.5;blocks=0;\n@slider\nderived=gain;\n@block\nblocks+=1;\n@sample\nspl0*=gain;spl1*=gain;",&d)==1);CHECK(LiveProgBankSetEnabled(b,0,1));float l=.2f,r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1);LiveProgSlotInfo before,after;CHECK(LiveProgBankGetSlotInfo(b,0,&before));observed=0;LiveProgProgramSetLifecycleObserverForTests(observer,NULL);
+ const char*bad[]={"metadata\n@sample\nspl0*=.25; /* unfinished","@sample\nspl0*=.25;\n@init\ngain=.25; /* unfinished","@sample\nspl0*=.25;\n@slider\ngain=.25; /* unfinished","@sample\nspl0*=.25;\n@block\ngain=.25; /* unfinished"};int codes[]={-3,-1,-4,-5};int sections[]={4,1,2,3};size_t lines[]={3,4,4,4};
+ for(int i=0;i<4;i++){CHECK(LiveProgBankLoadWithDiagnostic(b,0,bad[i],&d)==codes[i]);CHECK(d.kind==LIVEPROG_DIAGNOSTIC_COMPILE&&d.section==sections[i]&&d.sourceLine==lines[i]&&d.sectionLine==1&&d.loadResult==codes[i]&&strstr(d.message,"comment"));CHECK(LiveProgBankGetSlotInfo(b,0,&after));CHECK(after.loaded==before.loaded&&after.enabled==before.enabled&&after.variableCount==before.variableCount&&after.overrideCount==before.overrideCount&&after.effectiveRate==before.effectiveRate);CHECK(value(b,"gain")==.5f&&value(b,"blocks")==1);}
+ CHECK(observed==0);LiveProgProgramSetLifecycleObserverForTests(NULL,NULL);l=.2f;r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1&&fabsf(l-.1f)<1e-5f&&fabsf(r+.2f)<1e-5f&&value(b,"blocks")==2);LiveProgBankDestroy(b);
+}
+static void test_character_literals_do_not_hide_headers(void){
+ const char*sources[]={"@init\nx=$'\\'; gain=.5;\n@sample\nspl0*=gain;spl1*=gain;","@sample\nspl0*=gain;spl1*=gain;\n@init\nx=$'\\'; gain=.5;","@init\nx=$'''; gain=.5;\n@sample\nspl0*=gain;spl1*=gain;","@sample\nspl0*=gain;spl1*=gain;\n@init\nx=$'''; gain=.5;"};
+ LiveProgBank*b=LiveProgBankCreate(1,48000);CHECK(b);for(int i=0;i<4;i++){LiveProgDiagnostic d;CHECK(LiveProgBankLoadWithDiagnostic(b,0,sources[i],&d)==1&&d.kind==0);CHECK(value(b,"x")== (i<2?92:39));CHECK(LiveProgBankSetEnabled(b,0,1));float l=.2f,r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1&&fabsf(l-.1f)<1e-5f&&fabsf(r+.2f)<1e-5f);}LiveProgBankDestroy(b);
+}
+static void test_cr_line_comments_preserve_executable_code(void){
+ const char*sources[]={"@init\n// comment\rgain=.25;\n@sample\nspl0*=gain;spl1*=gain;","@init\ngain=.25;\n@slider\n// comment\rgain=.5;\n@sample\nspl0*=gain;spl1*=gain;","@init\ngain=.25;\n@block\n// comment\rgain=.75;\n@sample\nspl0*=gain;spl1*=gain;","@sample\n// comment\rspl0*=.25;spl1*=.25;"};float gains[]={.25f,.5f,.75f,.25f};
+ LiveProgBank*b=LiveProgBankCreate(1,48000);CHECK(b);for(int i=0;i<4;i++){LiveProgDiagnostic d;CHECK(LiveProgBankLoadWithDiagnostic(b,0,sources[i],&d)==1);CHECK(LiveProgBankSetEnabled(b,0,1));float l=.2f,r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1);CHECK(fabsf(l-.2f*gains[i])<1e-5f&&fabsf(r+.4f*gains[i])<1e-5f);}
+ LiveProgDiagnostic d;CHECK(LiveProgBankLoadWithDiagnostic(b,0,"@init // comment\rgain=.5;\n@sample\nspl0*=gain;spl1*=gain;",&d)==-8&&d.kind==LIVEPROG_DIAGNOSTIC_MALFORMED_MARKER&&d.sourceLine==1);float l=.2f,r=-.4f;CHECK(LiveProgBankProcessSlot(b,0,&l,&r,1)==1&&fabsf(l-.05f)<1e-5f&&fabsf(r+.1f)<1e-5f);LiveProgBankDestroy(b);
+}
+int main(int argc,char**argv){
+ if(argc==2){if(!strcmp(argv[1],"--unclosed"))test_unclosed_comment_replacement_is_rejected();else if(!strcmp(argv[1],"--characters"))test_character_literals_do_not_hide_headers();else if(!strcmp(argv[1],"--cr-comments"))test_cr_line_comments_preserve_executable_code();else return 1;return 0;}
+ test_headers_and_original_slices();test_invalid_marker_locations();test_lexical_markers_and_empty_sections();test_parser_failure_preserves_loaded_bank();test_unclosed_comment_replacement_is_rejected();test_character_literals_do_not_hide_headers();test_cr_line_comments_preserve_executable_code();return 0;
+}

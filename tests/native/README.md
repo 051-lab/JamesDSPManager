@@ -216,3 +216,10 @@ candidate/retirement/lease/runtime cleanup. `parser_probe_protocol` exercises
 real reordered/rejected/alternate sources, bounded CLI input and output failure.
 The independent package evaluator interprets three bounded corpus profiles;
 this probe supplies no expected outcome, case name or preservation label.
+
+Final parser regressions also exercise EEL's four-byte $'c' literals before
+quote escapes, and CR termination of // comments within section bodies while
+headers/source lines remain LF/CRLF based. Unfinished section block comments
+are rejected by shared preparation as compile failures before candidate init;
+the interpreter alone otherwise accepts executable code before an unfinished
+comment. Diagnostics identify the opening comment's section and original line.
