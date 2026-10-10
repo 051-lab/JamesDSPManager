@@ -184,3 +184,7 @@ target_link_libraries(parser_probe_protocol PRIVATE jdsp_core_baseline)
 add_dependencies(parser_probe_protocol parser_probe)
 add_test(NAME parser_probe_protocol COMMAND parser_probe_protocol $<TARGET_FILE:parser_probe>)
 set_tests_properties(parser_probe_protocol PROPERTIES TIMEOUT 120)
+
+add_executable(formatter_alignment formatter_alignment_test.c)
+target_include_directories(formatter_alignment PRIVATE "${core}")
+add_test(NAME formatter_alignment COMMAND formatter_alignment)
