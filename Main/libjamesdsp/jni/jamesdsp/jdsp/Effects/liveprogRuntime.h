@@ -71,6 +71,11 @@ LiveProgRuntimeResult LiveProgRuntimeDestroy(LiveProgRuntime **runtime);
 LiveProgRuntimeResult LiveProgRuntimeGetInfo(LiveProgRuntime *runtime,LiveProgRuntimeInfo *info);
 LiveProgRuntimeResult LiveProgRuntimeGetSlotInfo(LiveProgRuntime *runtime,unsigned int slot,LiveProgSlotInfo *info);
 LiveProgRuntimeResult LiveProgRuntimeGetVariable(LiveProgRuntime *runtime,unsigned int slot,const char *name,float *value);
+/* Bank copy/query storage contract applies. One admission covers count/copy.
+ * REJECTED means small capacity: sets required and leaves entries intact.
+ * INVALID/BUSY/CLOSED leave both outputs intact; no revision change. */
+LiveProgRuntimeResult LiveProgRuntimeCopyVariables(LiveProgRuntime *runtime,
+    unsigned int slot,LiveProgVariableSnapshot *entries,size_t capacity,size_t *required);
 LiveProgRuntimeResult LiveProgRuntimeSetEnabled(LiveProgRuntime *runtime,unsigned int slot,int enabled);
 /* APPLIED advances revision; RELOAD_REQUIRED and rejected values do not.
  * BUSY/CLOSED and revision overflow leave the optional outcome untouched. */

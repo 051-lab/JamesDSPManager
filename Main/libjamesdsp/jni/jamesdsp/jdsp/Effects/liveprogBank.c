@@ -497,6 +497,32 @@ int LiveProgBankSetEnabled(LiveProgBank *bank,unsigned int slot,int enabled)
 }
 static int32_t LiveProgCountVariable(const char *name,float *value,void *opaque)
 { (void)name; (void)value; ++*(size_t *)opaque; return 1; }
+_Static_assert(NSEEL_MAX_VARIABLE_NAMELEN<=LIVEPROG_VARIABLE_NAME_MAX,
+    "Snapshot name storage must hold interpreter names");
+typedef struct { LiveProgVariableSnapshot *entries;size_t index; } LiveProgSnapshotCopy;
+static int32_t LiveProgCopyVariable(const char *name,float *value,void *opaque)
+{
+    LiveProgSnapshotCopy *copy=opaque;
+    LiveProgVariableSnapshot *entry=&copy->entries[copy->index++];
+    memset(entry,0,sizeof(*entry));
+    memcpy(entry->name,name,strlen(name)+1);
+    memcpy(&entry->value,value,sizeof(entry->value));
+    return 1;
+}
+int LiveProgBankCopyVariables(const LiveProgBank *bank,unsigned int slot,
+    LiveProgVariableSnapshot *entries,size_t capacity,size_t *required)
+{
+    if(!bank || slot>=bank->slotCount || !required ||
+       (entries ? capacity==0 : capacity!=0) || capacity>SIZE_MAX/sizeof(*entries)) return 0;
+    size_t count=0;
+    NSEEL_VM_enumallvars(bank->slots[slot].vm,LiveProgCountVariable,&count);
+    if(entries && capacity<count) { *required=count;return -1; }
+    if(entries) {
+        LiveProgSnapshotCopy copy={entries,0};
+        NSEEL_VM_enumallvars(bank->slots[slot].vm,LiveProgCopyVariable,&copy);
+    }
+    *required=count;return 1;
+}
 int LiveProgBankGetSlotInfo(const LiveProgBank *bank,unsigned int slot,LiveProgSlotInfo *info)
 {
     if (!bank || slot>=bank->slotCount || !info) return 0;

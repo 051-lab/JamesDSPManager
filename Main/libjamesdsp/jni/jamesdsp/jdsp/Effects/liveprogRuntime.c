@@ -231,6 +231,16 @@ LiveProgRuntimeResult LiveProgRuntimeGetVariable(LiveProgRuntime *r,unsigned int
     LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
     int ok=LiveProgBankGetVariable(r->bank,slot,name,value);controlLeave(r);return ok ? LIVEPROG_RUNTIME_OK : LIVEPROG_RUNTIME_REJECTED;
 }
+LiveProgRuntimeResult LiveProgRuntimeCopyVariables(LiveProgRuntime *r,unsigned int slot,
+    LiveProgVariableSnapshot *entries,size_t capacity,size_t *required)
+{
+    if(!r || slot>=r->slots || !required ||
+       (entries ? capacity==0 : capacity!=0) || capacity>SIZE_MAX/sizeof(*entries)) return LIVEPROG_RUNTIME_INVALID;
+    LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
+    int copied=LiveProgBankCopyVariables(r->bank,slot,entries,capacity,required);
+    controlLeave(r);
+    return copied==1 ? LIVEPROG_RUNTIME_OK : copied==-1 ? LIVEPROG_RUNTIME_REJECTED : LIVEPROG_RUNTIME_INVALID;
+}
 LiveProgRuntimeResult LiveProgRuntimeSetEnabled(LiveProgRuntime *r,unsigned int slot,int enabled)
 {
     if(!r || slot>=r->slots) return LIVEPROG_RUNTIME_INVALID;
