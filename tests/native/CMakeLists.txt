@@ -188,3 +188,7 @@ set_tests_properties(parser_probe_protocol PROPERTIES TIMEOUT 120)
 add_executable(formatter_alignment formatter_alignment_test.c)
 target_include_directories(formatter_alignment PRIVATE "${core}")
 add_test(NAME formatter_alignment COMMAND formatter_alignment)
+
+add_executable(subsampling_edge subsampling_edge_test.c)
+target_link_libraries(subsampling_edge PRIVATE jdsp_core_baseline)
+add_test(NAME subsampling_edge COMMAND subsampling_edge)
