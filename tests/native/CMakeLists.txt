@@ -197,3 +197,11 @@ add_executable(variable_snapshot variable_snapshot_test.c audio_allocation_monit
 target_link_libraries(variable_snapshot PRIVATE jdsp_core_baseline)
 target_link_options(variable_snapshot PRIVATE ${audio_wrap_options})
 add_test(NAME variable_snapshot COMMAND variable_snapshot)
+
+add_executable(iir_binding_alignment iir_binding_alignment_test.c audio_allocation_monitor.c)
+target_link_libraries(iir_binding_alignment PRIVATE jdsp_core_baseline)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_link_options(iir_binding_alignment PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc -Wl,--wrap=aligned_alloc -Wl,--wrap=posix_memalign -Wl,--wrap=strdup -Wl,--wrap=free)
+endif()
+add_test(NAME iir_binding_alignment COMMAND iir_binding_alignment)
+add_test(NAME iir_binding_output_arity COMMAND iir_binding_alignment --invalid-arity)
