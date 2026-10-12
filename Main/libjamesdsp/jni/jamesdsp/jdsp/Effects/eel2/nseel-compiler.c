@@ -3122,18 +3122,23 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankInit(void *opaque, INT_PTR num_p
 	size_t aligned = requiredMemSize / sizeof(float) + 1;
 	int32_t offs1 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
 	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
-	int32_t offs2 = 0;
 	float *indexer2 = 0;
 	if (num_param == 5)
 	{
 		indexer2 = __NSEEL_RAMAlloc(blocks, offs1 + aligned);
 		*parms[4] = offs1 + aligned;
 	}
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
-	WarpedPFB *pfbPtr2 = (WarpedPFB*)indexer2;
-	initWarpedPFB(pfbPtr, fs, N, m);
-	if (pfbPtr2)
-		assignPtrWarpedPFB(pfbPtr2, N, m);
+	/* EEL RAM is float-aligned. Keep the historical tail addresses and
+	 * byte count, but never dereference a native header in that RAM. */
+	WarpedPFB state = {0};
+	initWarpedPFBAt(&state, (char*)indexer + sizeof(state), fs, N, m);
+	memcpy(indexer, &state, sizeof(state));
+	if (indexer2)
+	{
+		WarpedPFB second = {0};
+		assignPtrWarpedPFBAt(&second, (char*)indexer2 + sizeof(second), N, m);
+		memcpy(indexer2, &second, sizeof(second));
+	}
 	return (float)requiredMemSize;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankChangeWarpingFactor(void *opaque, INT_PTR num_param, float **parms)
@@ -3146,8 +3151,11 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankChangeWarpingFactor(void *opaque
 	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	float fs = *parms[1];
 	float warpFact = *parms[2];
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
+	WarpedPFB state;
+	memcpy(&state, indexer, sizeof(state));
+	WarpedPFB *pfbPtr = &state;
 	changeWarpingFactorWarpedPFB(pfbPtr, fs, warpFact);
+	memcpy(indexer, &state, sizeof(state));
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankGetPhaseCorrector(void *opaque, INT_PTR num_param, float **parms)
@@ -3161,7 +3169,9 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankGetPhaseCorrector(void *opaque, 
 	float corrFact = *parms[1];
 	int32_t offs2 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
 	float *phaseCorr = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
+	WarpedPFB state;
+	memcpy(&state, indexer, sizeof(state));
+	WarpedPFB *pfbPtr = &state;
 	unsigned int CFiltLen;
 	float *filter = getPhaseCorrFilterWarpedPFB(pfbPtr, corrFact, &CFiltLen);
 	for (int32_t i = 0; i < CFiltLen; i++)
@@ -3179,7 +3189,9 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankGetDecimationFactor(void *opaque
 	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
 	float *decF = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
+	WarpedPFB state;
+	memcpy(&state, indexer, sizeof(state));
+	WarpedPFB *pfbPtr = &state;
 	for (int32_t i = 0; i < pfbPtr->N; i++)
 		decF[i] = pfbPtr->Sk[i];
 	return 0;
@@ -3197,9 +3209,12 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankAnalysisMono(void *opaque, INT_P
 	int32_t offs3 = (int32_t)(*parms[2] + NSEEL_CLOSEFACTOR);
 	float *decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
 	float xn = *parms[3];
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
+	WarpedPFB state;
+	memcpy(&state, indexer, sizeof(state));
+	WarpedPFB *pfbPtr = &state;
 	analysisWarpedPFB(pfbPtr, xn);
 	getSubbandDatWarpedPFB(pfbPtr, subbandDat, decimationCounter);
+	memcpy(indexer, &state, sizeof(state));
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisMono(void *opaque, INT_PTR num_param, float **parms)
@@ -3212,9 +3227,12 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisMono(void *opaque, INT_
 	float *indexer = __NSEEL_RAMAlloc(blocks, (uint64_t)offs1);
 	int32_t offs2 = (int32_t)(*parms[1] + NSEEL_CLOSEFACTOR);
 	float *subbandDat = __NSEEL_RAMAlloc(blocks, (uint64_t)offs2);
-	WarpedPFB *pfbPtr = (WarpedPFB*)indexer;
+	WarpedPFB state;
+	memcpy(&state, indexer, sizeof(state));
+	WarpedPFB *pfbPtr = &state;
 	writeSubbandDatWarpedPFB(pfbPtr, subbandDat);
 	float y = synthesisWarpedPFB(pfbPtr);
+	memcpy(indexer, &state, sizeof(state));
 	return y;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankAnalysisStereo(void *opaque, INT_PTR num_param, float **parms)
@@ -3233,10 +3251,15 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankAnalysisStereo(void *opaque, INT
 	float *subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
 	int32_t offs5 = (int32_t)(*parms[4] + NSEEL_CLOSEFACTOR);
 	float *decimationCounter = __NSEEL_RAMAlloc(blocks, (uint64_t)offs5);
-	WarpedPFB *pfb1Ptr = (WarpedPFB*)indexer1;
-	WarpedPFB *pfb2Ptr = (WarpedPFB*)indexer2;
+	WarpedPFB first, second;
+	memcpy(&first, indexer1, sizeof(first));
+	memcpy(&second, indexer2, sizeof(second));
+	WarpedPFB *pfb1Ptr = &first;
+	WarpedPFB *pfb2Ptr = &second;
 	analysisWarpedPFBStereo(pfb1Ptr, pfb2Ptr, parms[5], parms[6]);
 	getSubbandDatWarpedPFBStereo(pfb1Ptr, pfb2Ptr, subbandDat1, subbandDat2, decimationCounter);
+	memcpy(indexer1, &first, sizeof(first));
+	memcpy(indexer2, &second, sizeof(second));
 	return 0;
 }
 static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisStereo(void *opaque, INT_PTR num_param, float **parms)
@@ -3253,10 +3276,15 @@ static float NSEEL_CGEN_CALL PolyphaseFilterbankSynthesisStereo(void *opaque, IN
 	float *subbandDat1 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs3);
 	int32_t offs4 = (int32_t)(*parms[3] + NSEEL_CLOSEFACTOR);
 	float *subbandDat2 = __NSEEL_RAMAlloc(blocks, (uint64_t)offs4);
-	WarpedPFB *pfb1Ptr = (WarpedPFB*)indexer1;
-	WarpedPFB *pfb2Ptr = (WarpedPFB*)indexer2;
+	WarpedPFB first, second;
+	memcpy(&first, indexer1, sizeof(first));
+	memcpy(&second, indexer2, sizeof(second));
+	WarpedPFB *pfb1Ptr = &first;
+	WarpedPFB *pfb2Ptr = &second;
 	writeSubbandDatWarpedPFBStereo(pfb1Ptr, pfb2Ptr, subbandDat1, subbandDat2);
 	synthesisWarpedPFBStereo(pfb1Ptr, pfb2Ptr, parms[4], parms[5]);
+	memcpy(indexer1, &first, sizeof(first));
+	memcpy(indexer2, &second, sizeof(second));
 	return 0;
 }
 #include "numericSys/FilterDesign/fdesign.h"
