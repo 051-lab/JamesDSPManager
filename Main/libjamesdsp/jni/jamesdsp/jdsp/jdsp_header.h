@@ -8,6 +8,7 @@
 #include "generalDSP/digitalFilters.h"
 #include "Effects/eel2/numericSys/FilterDesign/fdesign.h"
 #include "Effects/eel2/eelCommon.h"
+#include "Effects/liveprogEngineBridge.h"
 #include "generalDSP/ArbFIRGen.h"
 #define MAX_BENCHMARK (10)
 // Misc
@@ -546,6 +547,8 @@ typedef struct dspsys
 	// Live programmable effect
 	int liveprogEnabled;
 	LiveProgBank *liveprogBank;
+	LiveProgEngineBridge *liveprogEngineBridge;
+	size_t workChannelCapacity;
 	// Arbitrary magnitude response
 	int arbitraryMagEnabled, arbMagForceRefresh;
 	arbitraryMagnitude arbMag;
@@ -650,6 +653,7 @@ extern int LiveProgRefreshSampleRatePaused(JamesDSPLib *jdsp, float effectiveRat
 extern LiveProgParameterResult LiveProgSetParameter(JamesDSPLib *jdsp, const char *name, float value);
 #ifdef JDSP_TEST_HOOKS
 extern void LiveProgFailNextOverrideAllocationForTests(void);
+extern void JamesDSPFailNextEngineBufferForTests(void);
 #endif
 extern int LiveProgSetVariable(JamesDSPLib *jdsp, const char *name, float value);
 extern void LiveProgEnable(JamesDSPLib *jdsp);
