@@ -22,7 +22,9 @@ typedef enum { LIVEPROG_PROCESS_REJECTED=-1, LIVEPROG_PROCESS_BYPASSED=0,
 enum { LIVEPROG_LOAD_INVALID_ARGUMENT=-9, LIVEPROG_LOAD_UNSUPPORTED_SECTION=-8 };
 typedef struct { int loaded,enabled; size_t variableCount,overrideCount;
                  float effectiveRate; } LiveProgSlotInfo;
-enum { LIVEPROG_VARIABLE_NAME_MAX = 128 };
+enum { LIVEPROG_VARIABLE_NAME_MAX = 128, LIVEPROG_INITIAL_PARAMETER_MAX = 128 };
+/* Borrowed for preparation only; prepared programs own name/value copies. */
+typedef struct { const char *name; float value; } LiveProgInitialParameter;
 typedef struct {
     char name[LIVEPROG_VARIABLE_NAME_MAX + 1];
     float value;

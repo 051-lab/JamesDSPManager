@@ -143,10 +143,16 @@ static void prepareDiagnostic(LiveProgDiagnostic *d,int code,LiveProgDiagnosticK
 {
     if(d) { memset(d,0,sizeof(*d));d->kind=kind;d->loadResult=code;snprintf(d->message,sizeof(d->message),"%s",message); }
 }
-LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,LiveProgDiagnostic *diagnostic)
+LiveProgRuntimeResult LiveProgRuntimePrepareWithInitialParameters(LiveProgRuntime *r,unsigned int slot,
+    const char *source,const LiveProgInitialParameter *parameters,size_t count,
+    LiveProgCandidate **out,LiveProgDiagnostic *diagnostic)
 {
     if(!r || slot>=r->slots || !source || !out || *out) {
         prepareDiagnostic(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,"Invalid LiveProg bank, slot or source");return LIVEPROG_RUNTIME_INVALID;
+    }
+    if(!LiveProgInitialParametersValid(parameters,count)) {
+        prepareDiagnostic(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,"Invalid LiveProg initial parameters");
+        return LIVEPROG_RUNTIME_INVALID;
     }
     LiveProgRuntimeResult result=controlEnter(r);if(result!=LIVEPROG_RUNTIME_OK) return result;
     float rate=r->format.effectiveRate;uint64_t revision=r->revision;controlLeave(r);
@@ -157,10 +163,15 @@ LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *r,un
 #endif
     candidate=calloc(1,sizeof(*candidate));
     if(!candidate) { prepareDiagnostic(diagnostic,-7,LIVEPROG_DIAGNOSTIC_ALLOCATION,"Failed to allocate LiveProg candidate");return LIVEPROG_RUNTIME_FAILED; }
-    int code=LiveProgProgramPrepareWithDiagnostic(rate,source,1,&candidate->program,diagnostic);
+    int code=LiveProgProgramPrepareWithInitialParameters(rate,source,1,parameters,count,&candidate->program,diagnostic);
     if(code<0) { free(candidate);return LIVEPROG_RUNTIME_FAILED; }
     candidate->owner=r;candidate->slot=slot;candidate->revision=revision;r->outstanding++;*out=candidate;
     return LIVEPROG_RUNTIME_OK;
+}
+LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *r,unsigned int slot,
+    const char *source,LiveProgCandidate **out,LiveProgDiagnostic *diagnostic)
+{
+    return LiveProgRuntimePrepareWithInitialParameters(r,slot,source,NULL,0,out,diagnostic);
 }
 LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *r,unsigned int slot,const char *source,LiveProgCandidate **out,int *loadResult,char *error,size_t errorSize)
 {

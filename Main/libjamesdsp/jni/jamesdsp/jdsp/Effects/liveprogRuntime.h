@@ -57,6 +57,15 @@ LiveProgRuntimeResult LiveProgRuntimePrepare(LiveProgRuntime *runtime,unsigned i
 /* Optional caller-owned diagnostic. BUSY/CLOSED leave it untouched. */
 LiveProgRuntimeResult LiveProgRuntimePrepareWithDiagnostic(LiveProgRuntime *runtime,unsigned int slot,
     const char *source,LiveProgCandidate **out,LiveProgDiagnostic *diagnostic);
+/* Optional initial scalar values, applied before init. Source assignments still
+ * win. Values/names are copied and restored before later rate/forced init;
+ * accepted live overrides remain after init, before slider. Does not rewrite
+ * source or change diagnostics. Parameters must remain stable for this call.
+ * Rejects >MAX, invalid/reserved/duplicate names and nonfinite values.
+ * Zero count permits NULL. BUSY/CLOSED leave diagnostic/output untouched. */
+LiveProgRuntimeResult LiveProgRuntimePrepareWithInitialParameters(LiveProgRuntime *runtime,unsigned int slot,
+    const char *source,const LiveProgInitialParameter *parameters,size_t count,
+    LiveProgCandidate **out,LiveProgDiagnostic *diagnostic);
 /* Publish consumes only on OK; any failure retains candidate. Preserves enable,
  * resets only replaced slot defaults/overrides, retires old state without free. */
 LiveProgRuntimeResult LiveProgRuntimePublish(LiveProgRuntime *runtime,LiveProgCandidate **candidate);

@@ -12,6 +12,10 @@ int LiveProgProgramPrepare(float rate,const char *source,int restricted,
     LiveProgPreparedProgram **out,char *error,size_t errorSize);
 int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restricted,
     LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic);
+int LiveProgInitialParametersValid(const LiveProgInitialParameter *parameters,size_t count);
+int LiveProgProgramPrepareWithInitialParameters(float rate,const char *source,int restricted,
+    const LiveProgInitialParameter *parameters,size_t count,
+    LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic);
 void LiveProgProgramDestroy(LiveProgPreparedProgram *program);
 int LiveProgBankExchangePrepared(LiveProgBank *bank,unsigned int slot,
     LiveProgPreparedProgram *program);

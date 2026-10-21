@@ -233,3 +233,8 @@ add_test(NAME liveprog_engine_bridge_hooks COMMAND liveprog_engine_bridge_hooks)
 add_executable(engine_corpus_probe engine_corpus_probe.c)
 target_link_libraries(engine_corpus_probe PRIVATE jdsp_core_baseline)
 add_test(NAME engine_corpus_probe COMMAND engine_corpus_probe)
+
+add_executable(runtime_initial_parameters runtime_initial_parameters_test.c)
+target_link_libraries(runtime_initial_parameters PRIVATE jdsp_core_test_hooks)
+add_test(NAME runtime_initial_parameters COMMAND runtime_initial_parameters)
+set_tests_properties(runtime_initial_parameters PROPERTIES TIMEOUT 120)

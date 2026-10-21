@@ -13,6 +13,7 @@ typedef struct LiveProgParameterOverride LiveProgParameterOverride;
 typedef struct
 {
     LiveProgParameterOverride *hostOverrides;
+    LiveProgParameterOverride *initialParameters;
 	NSEEL_VMCTX vm;
 	NSEEL_CODEHANDLE codehandleInit, codehandleSlider, codehandleBlock, codehandleProcess;
 	float *vmFs, *samplesBlock, *input1, *input2;
@@ -52,6 +53,45 @@ void LiveProgFailNextOverrideAllocationForTests(void)
 #define LIFECYCLE_OBSERVED(slot,event) ((void)0)
 #endif
 
+static int LiveProgParameterNameValid(const char *name,float value)
+{
+    if(!name || !*name || !isfinite(value)) return 0;
+    size_t length=0;
+    while(length<=NSEEL_MAX_VARIABLE_NAMELEN && name[length]) length++;
+    if(length>NSEEL_MAX_VARIABLE_NAMELEN || !(isalpha((unsigned char)name[0]) || name[0]=='_')) return 0;
+    for(size_t i=1;i<length;i++) if(!(isalnum((unsigned char)name[i]) || name[i]=='_')) return 0;
+    return stricmp(name,"srate") && stricmp(name,"samplesblock") && stricmp(name,"spl0") && stricmp(name,"spl1");
+}
+int LiveProgInitialParametersValid(const LiveProgInitialParameter *parameters,size_t count)
+{
+    if(count>LIVEPROG_INITIAL_PARAMETER_MAX || (count && !parameters)) return 0;
+    for(size_t i=0;i<count;i++) {
+        if(!LiveProgParameterNameValid(parameters[i].name,parameters[i].value)) return 0;
+        for(size_t j=0;j<i;j++) if(!stricmp(parameters[i].name,parameters[j].name)) return 0;
+    }
+    return 1;
+}
+static int LiveProgCopyInitialParameters(LiveProg *pg,const LiveProgInitialParameter *parameters,size_t count)
+{
+    for(size_t i=0;i<count;i++) {
+        size_t length=strlen(parameters[i].name);
+        LiveProgParameterOverride *node=NULL;
+#ifdef JDSP_TEST_HOOKS
+        if(liveProgFailOverrideAllocation) liveProgFailOverrideAllocation=0;
+        else
+#endif
+        node=calloc(1,sizeof(*node)+length+1);
+        if(!node) return 0;
+        node->value=parameters[i].value;memcpy(node->name,parameters[i].name,length+1);
+        node->next=pg->initialParameters;pg->initialParameters=node;
+    }
+    return 1;
+}
+static void LiveProgFreeParameters(LiveProgParameterOverride *node)
+{
+    while(node) { LiveProgParameterOverride *next=node->next;free(node);node=next; }
+}
+
 static char *LiveProgCopySection(const LiveProgSourceSection *section)
 {
 	if (!section->present || !section->hasCode)
@@ -80,13 +120,8 @@ static void LiveProgClearCode(LiveProg *pg)
 
 static void LiveProgDestroyState(LiveProg *pg)
 {
-    LiveProgParameterOverride *node = pg->hostOverrides;
-    while (node)
-    {
-        LiveProgParameterOverride *next = node->next;
-        free(node);
-        node = next;
-    }
+    LiveProgFreeParameters(pg->hostOverrides);
+    LiveProgFreeParameters(pg->initialParameters);
 	if (pg->vm)
 	{
 		LiveProgClearCode(pg);
@@ -164,6 +199,11 @@ static int LiveProgLoadCode(LiveProg *pg, float sampleRate, const char *codeText
 		return -3;
     if(++completed==failAfter) return -7;
 
+    for(LiveProgParameterOverride *node=pg->initialParameters;node;node=node->next) {
+        float *variable=NSEEL_VM_regvar(pg->vm,node->name);
+        if(!variable) return -7;
+        *variable=node->value;
+    }
 	if (pg->codehandleInit) {
 		NSEEL_code_execute(pg->codehandleInit);
         LIFECYCLE_OBSERVED(UINT_MAX,"init");
@@ -230,14 +270,16 @@ static void diagnosticSet(LiveProgDiagnostic *d,int result,LiveProgDiagnosticKin
     d->sourceLine=sourceLine;d->sectionLine=sectionLine;
     if(message) snprintf(d->message,sizeof(d->message),"%s",message);
 }
-int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restricted,
+int LiveProgProgramPrepareWithInitialParameters(float rate,const char *source,int restricted,
+    const LiveProgInitialParameter *parameters,size_t count,
     LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic)
 {
     unsigned int failAfter=UINT_MAX;
 #ifdef JDSP_TEST_HOOKS
     failAfter=liveProgFailAfterSections;liveProgFailAfterSections=UINT_MAX;
 #endif
-    if(!out || *out || !source || !isfinite(rate) || rate<=0 || (restricted!=0 && restricted!=1)) {
+    if(!out || *out || !source || !isfinite(rate) || rate<=0 || (restricted!=0 && restricted!=1) ||
+       !LiveProgInitialParametersValid(parameters,count)) {
         diagnosticSet(diagnostic,-9,LIVEPROG_DIAGNOSTIC_INVALID_ARGUMENT,LIVEPROG_SECTION_NONE,0,0,"Invalid LiveProg bank, slot or source");
         return LIVEPROG_LOAD_INVALID_ARGUMENT;
     }
@@ -256,7 +298,8 @@ int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restr
         }
         if(result>0) {
             candidate=calloc(1,sizeof(*candidate));
-            if(!candidate || !LiveProgInitializeState(&candidate->state,rate)) result=-7;
+            if(!candidate || !LiveProgInitializeState(&candidate->state,rate) ||
+               !LiveProgCopyInitialParameters(&candidate->state,parameters,count)) result=-7;
             else {
                 candidate->rate=rate;
                 if(restricted) NSEEL_VM_SetFunctionValidator(candidate->state.vm,LiveProgStaticFunctionValidator,NULL);
@@ -279,6 +322,11 @@ int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restr
     else LiveProgProgramDestroy(candidate);
     if(diagnostic) *diagnostic=local;
     return result;
+}
+int LiveProgProgramPrepareWithDiagnostic(float rate,const char *source,int restricted,
+    LiveProgPreparedProgram **out,LiveProgDiagnostic *diagnostic)
+{
+    return LiveProgProgramPrepareWithInitialParameters(rate,source,restricted,NULL,0,out,diagnostic);
 }
 int LiveProgProgramPrepare(float rate,const char *source,int restricted,
     LiveProgPreparedProgram **out,char *error,size_t size)
@@ -343,17 +391,7 @@ static float *LiveProgExistingVariable(LiveProg *pg, const char *name)
 
 static LiveProgParameterResult LiveProgParameterTarget(LiveProgBank *bank, unsigned int slot, const char *name, float value, float **target)
 {
-    if (!bank || slot >= bank->slotCount || !name || !*name || !isfinite(value))
-        return LIVEPROG_PARAMETER_REJECTED;
-    const size_t nameLength = strlen(name);
-    if (nameLength > NSEEL_MAX_VARIABLE_NAMELEN ||
-        !(isalpha((unsigned char)name[0]) || name[0] == '_'))
-        return LIVEPROG_PARAMETER_REJECTED;
-    for (size_t i = 1; i < nameLength; i++)
-        if (!(isalnum((unsigned char)name[i]) || name[i] == '_'))
-            return LIVEPROG_PARAMETER_REJECTED;
-    if (!stricmp(name, "srate") || !stricmp(name, "samplesblock") ||
-        !stricmp(name, "spl0") || !stricmp(name, "spl1"))
+    if (!bank || slot >= bank->slotCount || !LiveProgParameterNameValid(name,value))
         return LIVEPROG_PARAMETER_REJECTED;
     LiveProg *pg = &bank->slots[slot];
     /* Enumeration provides case-insensitive lookup without registering names. */
@@ -414,6 +452,10 @@ int LiveProgBankRefreshRate(LiveProgBank *bank, float effectiveRate, int force)
         LiveProg *pg=&bank->slots[slot];
         *pg->vmFs=effectiveRate;
         if (!pg->compileSucessfully) continue;
+        for (LiveProgParameterOverride *node=pg->initialParameters; node; node=node->next) {
+            float *variable=LiveProgExistingVariable(pg,node->name);
+            if(variable) *variable=node->value;
+        }
         if (pg->codehandleInit) { NSEEL_code_execute(pg->codehandleInit);LIFECYCLE_OBSERVED(slot,"init"); }
         for (LiveProgParameterOverride *node=pg->hostOverrides; node; node=node->next) {
             float *variable=LiveProgExistingVariable(pg,node->name);
