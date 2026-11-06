@@ -21,11 +21,11 @@ double log2(double x) {
 // Range: 0x800000, 0x7fffff
 int32_t i32_from_p24_big_endian(const uint8_t *packed24)
 {
-	return (packed24[2] << 8) | (packed24[1] << 16) | (packed24[0] << 24);
+	return (int32_t)(((uint32_t)packed24[2] << 8) | ((uint32_t)packed24[1] << 16) | ((uint32_t)packed24[0] << 24));
 }
 int32_t i32_from_p24_little_endian(const uint8_t *packed24)
 {
-	return (packed24[0] << 8) | (packed24[1] << 16) | (packed24[2] << 24);
+	return (int32_t)(((uint32_t)packed24[0] << 8) | ((uint32_t)packed24[1] << 16) | ((uint32_t)packed24[2] << 24));
 }
 void p24_from_i32_big_endian(int32_t ival, uint8_t *packed24)
 {
@@ -812,7 +812,8 @@ void pintp24(JamesDSPLib *jdsp, uint8_t *x1, uint8_t *x2, uint8_t *y1, uint8_t *
 
 	if (jdsp->blockSizeMax < n)
 		JamesDSPSetBlockSize(jdsp, n);
-	static const float scale = 1.0f / (float)(1UL << 31);
+	/* Exact 2^-31 literal also permits MSVC /fp:strict static initialization. */
+	static const float scale = 4.656612873077392578125e-10f;
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = jdsp->i32_from_p24(x1 + i * 3) * scale;
@@ -840,7 +841,8 @@ void pintp24Multiplexed(JamesDSPLib *jdsp, uint8_t *x, uint8_t *y, size_t n)
 
 	if (jdsp->blockSizeMax < n)
 		JamesDSPSetBlockSize(jdsp, n);
-	static const float scale = 1.0f / (float)(1UL << 31);
+	/* Exact 2^-31 literal also permits MSVC /fp:strict static initialization. */
+	static const float scale = 4.656612873077392578125e-10f;
 	for (size_t i = 0; i < n; i++)
 	{
 		jdsp->tmpBuffer[0][i] = jdsp->i32_from_p24(x + (i << 1) * 3) * scale;
