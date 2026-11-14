@@ -1,11 +1,25 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdint.h>
+#include <limits.h>
 #include "polyphaseASRC.h"
 #include "../codelet.h"
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
+#ifdef JDSP_TEST_HOOKS
+static _Thread_local unsigned int failAllocationOrdinal,allocationAttempts;
+void PSRCFailAllocationAfterForTests(unsigned int ordinal){failAllocationOrdinal=ordinal;allocationAttempts=0;}
+unsigned int PSRCAllocationAttemptsForTests(void){return allocationAttempts;}
+#endif
+static void *asrc_allocate(size_t bytes){
+#ifdef JDSP_TEST_HOOKS
+    ++allocationAttempts;
+    if(failAllocationOrdinal && allocationAttempts==failAllocationOrdinal)return NULL;
+#endif
+    return malloc(bytes);
+}
 // n/d rounding up
 static unsigned int iceil(unsigned int n, unsigned int d)
 {
@@ -179,8 +193,11 @@ static void fhtsinHalfTbl(double *dst, unsigned int n)
 	for (unsigned int i = 0; i < n >> 1; ++i)
 		dst[i] = sin(twopi_over_n * i);
 }
-void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned int decimation, int tap, double cutoff_freq, char minphase)
+int psrc_generate_checked(SRCResampler* filter, unsigned int interpolation, unsigned int decimation, int tap, double cutoff_freq, char minphase)
 {
+    if(!filter)return 0;
+    memset(filter,0,sizeof(*filter));
+    if(!interpolation || !decimation || tap<2 || (unsigned int)tap>UINT_MAX/interpolation || !isfinite(cutoff_freq) || cutoff_freq<=0)return 0;
 	unsigned int num_taps = tap * interpolation;
 	unsigned int tapDiv2 = tap / 2;
 	double ratio = (double)tapDiv2 / (double)num_taps;
@@ -195,15 +212,21 @@ void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned in
 		double g = 1.0;
 		if (interpolation < decimation)
 			g = (double)interpolation / (double)decimation;
+        /* uptopow2 and FFT indices require a representable positive power of2. */
+        if(num_taps>UINT_MAX/200U){memset(filter,0,sizeof(*filter));return 0;}
 		unsigned int filterLength = uptopow2(num_taps * 100);
+        if(!filterLength || filterLength>(unsigned int)INT_MAX || (size_t)filterLength>SIZE_MAX/sizeof(double)){memset(filter,0,sizeof(*filter));return 0;}
 		double gain, re, im, eR;
 		const double threshdB = -200.0;
 		const double clipThresh = pow(10.0, threshdB / 20.0);
 		double logThreshold = log(clipThresh);
-		unsigned int *mBitRev = (unsigned int*)malloc(filterLength * sizeof(unsigned int));
-		double* mSineTab = (double*)malloc((filterLength >> 1) * sizeof(double));
-		double *timeData = (double*)malloc(filterLength * sizeof(double));
-		double* freqData = (double*)malloc(filterLength * sizeof(double));
+		unsigned int *mBitRev = (unsigned int*)asrc_allocate(filterLength * sizeof(unsigned int));
+		double* mSineTab = (double*)asrc_allocate((filterLength >> 1) * sizeof(double));
+		double *timeData = (double*)asrc_allocate(filterLength * sizeof(double));
+		double* freqData = (double*)asrc_allocate(filterLength * sizeof(double));
+        if(!mBitRev || !mSineTab || !timeData || !freqData){
+            free(mBitRev);free(mSineTab);free(timeData);free(freqData);memset(filter,0,sizeof(*filter));return 0;
+        }
 		fhtbitReversalTbl(mBitRev, filterLength);
 		fhtsinHalfTbl(mSineTab, filterLength);
 		int i, symIdx;
@@ -266,7 +289,11 @@ void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned in
 		free(mSineTab);
 		filter->num_phases = interpolation;
 		unsigned int pfb_size = filter->taps_per_phase * interpolation;
-		filter->pfb = (float*)malloc(pfb_size * sizeof(float));
+        if((size_t)pfb_size>SIZE_MAX/sizeof(float)){
+            free(freqData);memset(filter,0,sizeof(*filter));return 0;
+        }
+		filter->pfb = (float*)asrc_allocate((size_t)pfb_size * sizeof(float));
+        if(!filter->pfb){free(freqData);memset(filter,0,sizeof(*filter));return 0;}
 		for (unsigned int phase = 0; phase < interpolation; phase++)
 			for (unsigned int tap = 0; tap < filter->taps_per_phase; tap++)
 				filter->pfb[phase * filter->taps_per_phase + filter->taps_per_phase - 1 - tap] = freqData[tap * interpolation + phase] * gain;
@@ -278,7 +305,11 @@ void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned in
 		filter->num_phases = interpolation;
 		filter->taps_per_phase = iceil(num_taps, interpolation); // iceil(a/b)
 		unsigned int pfb_size = filter->taps_per_phase * interpolation;
-		filter->pfb = (float*)malloc(pfb_size * sizeof(float));
+        if((size_t)pfb_size>SIZE_MAX/sizeof(float)){
+            memset(filter,0,sizeof(*filter));return 0;
+        }
+		filter->pfb = (float*)asrc_allocate((size_t)pfb_size * sizeof(float));
+        if(!filter->pfb){memset(filter,0,sizeof(*filter));return 0;}
 		double g = 1.0;
 		if (interpolation < decimation)
 			g = (double)interpolation / (double)decimation;
@@ -299,24 +330,29 @@ void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned in
 	filter->input_deficit = 0;
 	filter->history_length = filter->taps_per_phase - 1;
 	filter->phase_index_step = filter->decimation % filter->interpolation;
-	filter->history = malloc(filter->history_length * sizeof(float));
+	if((size_t)filter->history_length>SIZE_MAX/sizeof(float)){psrc_free(filter);memset(filter,0,sizeof(*filter));return 0;}
+    filter->history = asrc_allocate((size_t)filter->history_length * sizeof(float));
+    if(!filter->history){psrc_free(filter);memset(filter,0,sizeof(*filter));return 0;}
 	memset(filter->history, 0, filter->history_length * sizeof(float));
+    return 1;
 }
-void psrc_clone(SRCResampler* filterDest, SRCResampler* filterSrc)
-{
-	filterDest->num_phases = filterSrc->num_phases;
-	filterDest->taps_per_phase = filterSrc->taps_per_phase;
-	filterDest->interpolation = filterSrc->interpolation;
-	filterDest->decimation = filterSrc->decimation;
-	filterDest->input_deficit = filterSrc->input_deficit;
-	filterDest->history_length = filterSrc->history_length;
-	filterDest->phase_index = filterSrc->phase_index;
-	filterDest->phase_index_step = filterSrc->phase_index_step;
-	filterDest->history = (float*)malloc(filterSrc->history_length * sizeof(float));
-	memcpy(filterDest->history, filterSrc->history, filterSrc->history_length * sizeof(float));
-	filterDest->pfb = (float*)malloc(filterSrc->taps_per_phase * filterSrc->interpolation * sizeof(float));
-	memcpy(filterDest->pfb, filterSrc->pfb, filterSrc->taps_per_phase * filterSrc->interpolation * sizeof(float));
+void psrc_generate(SRCResampler* filter,unsigned int interpolation,unsigned int decimation,int tap,double cutoff_freq,char minphase){
+    (void)psrc_generate_checked(filter,interpolation,decimation,tap,cutoff_freq,minphase);
 }
+int psrc_clone_checked(SRCResampler *destination,const SRCResampler *source){
+    if(!destination || destination==source)return 0;
+    memset(destination,0,sizeof(*destination));
+    if(!source || !source->pfb || !source->history || !source->interpolation || !source->taps_per_phase || !source->history_length)return 0;
+    if((size_t)source->taps_per_phase>SIZE_MAX/sizeof(float)/source->interpolation || (size_t)source->history_length>SIZE_MAX/sizeof(float))return 0;
+    *destination=*source;destination->history=NULL;destination->pfb=NULL;
+    const size_t coefficients=(size_t)source->taps_per_phase*source->interpolation;
+    destination->history=asrc_allocate((size_t)source->history_length*sizeof(float));
+    destination->pfb=asrc_allocate(coefficients*sizeof(float));
+    if(!destination->history || !destination->pfb){psrc_free(destination);memset(destination,0,sizeof(*destination));return 0;}
+    memcpy(destination->history,source->history,(size_t)source->history_length*sizeof(float));
+    memcpy(destination->pfb,source->pfb,coefficients*sizeof(float));return 1;
+}
+void psrc_clone(SRCResampler *destination,SRCResampler *source){(void)psrc_clone_checked(destination,source);}
 unsigned int psrc_filt(SRCResampler* filter, float *x, unsigned int count, float *y)
 {
 	unsigned int phase = filter->phase_index;
@@ -354,4 +390,5 @@ void psrc_free(SRCResampler* filter)
 {
 	free(filter->pfb);
 	free(filter->history);
+    filter->pfb=NULL;filter->history=NULL;
 }

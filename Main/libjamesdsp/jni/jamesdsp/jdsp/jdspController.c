@@ -505,8 +505,10 @@ uint32_t RingBufferingStereo(RingBuffer *fifo[2], const float *buffer1, const fl
 	}
 	return lenOut;
 }
-void InitIntegerASRCHandler(IntegerASRCHandler *asrc, unsigned long long workingFs, unsigned long long inFs, unsigned int polyphaseFIRTaps, char minphase, SRCResampler *inst1, SRCResampler *inst2)
+static int InitIntegerASRCHandlerChecked(IntegerASRCHandler *asrc, unsigned long long workingFs, unsigned long long inFs, unsigned int polyphaseFIRTaps, char minphase, SRCResampler *inst1, SRCResampler *inst2)
 {
+    if(!asrc || !workingFs || !inFs)return 0;
+    memset(asrc,0,sizeof(*asrc));
 	double ratio = (double)workingFs / (double)inFs;
 	unsigned int minimumInputBufLen = (unsigned int)ceil((double)inFs / (double)workingFs);
 	asrc->calculatedLatencyWholeSystem = minimumInputBufLen;
@@ -515,17 +517,17 @@ void InitIntegerASRCHandler(IntegerASRCHandler *asrc, unsigned long long working
 	if ((workingFs == num && inFs == denom) || num > 2000)
 		minphase = 0;
 	unsigned int maxDecimatedLength = (unsigned int)ceil(asrc->calculatedLatencyWholeSystem * ratio);
-	if (!inst1)
-		psrc_generate(&asrc->polyphaseDecimator, num, denom, polyphaseFIRTaps, 0.99, minphase);
-	else
-		psrc_clone(&asrc->polyphaseDecimator, inst1);
-	if (!inst2)
-		psrc_generate(&asrc->polyphaseInterpolator, denom, num, polyphaseFIRTaps, 0.99, minphase);
-	else
-		psrc_clone(&asrc->polyphaseInterpolator, inst2);
+    int ok=inst1 ? psrc_clone_checked(&asrc->polyphaseDecimator,inst1) : psrc_generate_checked(&asrc->polyphaseDecimator,num,denom,polyphaseFIRTaps,0.99,minphase);
+    if(!ok)return 0;
+    ok=inst2 ? psrc_clone_checked(&asrc->polyphaseInterpolator,inst2) : psrc_generate_checked(&asrc->polyphaseInterpolator,denom,num,polyphaseFIRTaps,0.99,minphase);
+    if(!ok){psrc_free(&asrc->polyphaseDecimator);return 0;}
 	//
 	unsigned int maxInterpolatedLength = (unsigned int)ceil(maxDecimatedLength / ratio);
 	RingBuffer_Init(&asrc->intermediateRing);
+    return 1;
+}
+void InitIntegerASRCHandler(IntegerASRCHandler *asrc,unsigned long long workingFs,unsigned long long inFs,unsigned int taps,char minphase,SRCResampler *first,SRCResampler *second){
+    (void)InitIntegerASRCHandlerChecked(asrc,workingFs,inFs,taps,minphase,first,second);
 }
 void FreeIntegerASRCHandler(IntegerASRCHandler *asrc)
 {
@@ -1078,8 +1080,10 @@ void JamesDSPInit(JamesDSPLib *jdsp, int n, float sample_rate)
 			jdsp->fs = 44100;
 		else
 			jdsp->fs = 48000;
-		InitIntegerASRCHandler(&jdsp->asrc[0], (unsigned long long)jdsp->fs, (unsigned long long)jdsp->trueSampleRate, asrc_taps, isminphase, 0, 0);
-		InitIntegerASRCHandler(&jdsp->asrc[1], (unsigned long long)jdsp->fs, (unsigned long long)jdsp->trueSampleRate, asrc_taps, isminphase, &jdsp->asrc[0].polyphaseDecimator, &jdsp->asrc[0].polyphaseInterpolator);
+        if(!InitIntegerASRCHandlerChecked(&jdsp->asrc[0],(unsigned long long)jdsp->fs,(unsigned long long)jdsp->trueSampleRate,asrc_taps,isminphase,0,0) ||
+           !InitIntegerASRCHandlerChecked(&jdsp->asrc[1],(unsigned long long)jdsp->fs,(unsigned long long)jdsp->trueSampleRate,asrc_taps,isminphase,&jdsp->asrc[0].polyphaseDecimator,&jdsp->asrc[0].polyphaseInterpolator)){
+            FreeIntegerASRCHandler(&jdsp->asrc[0]);FreeIntegerASRCHandler(&jdsp->asrc[1]);return;
+        }
     }
     else
     {
@@ -1171,17 +1175,19 @@ void JamesDSPSetSampleRate(JamesDSPLib *jdsp,float new_sample_rate,int forceRefr
     if(!prepare_engine_buffers(jdsp->blockSizeMax,asrc,(double)newFs/new_sample_rate,&layout)){
         LiveProgEngineControlLeave(jdsp);return;
     }
+    IntegerASRCHandler replacement[2]={0};
+    if(asrc && (!InitIntegerASRCHandlerChecked(&replacement[0],(unsigned long long)newFs,(unsigned long long)new_sample_rate,32,1,0,0) ||
+       !InitIntegerASRCHandlerChecked(&replacement[1],(unsigned long long)newFs,(unsigned long long)new_sample_rate,32,1,&replacement[0].polyphaseDecimator,&replacement[0].polyphaseInterpolator))){
+        FreeIntegerASRCHandler(&replacement[0]);FreeIntegerASRCHandler(&replacement[1]);free(layout.buffer);LiveProgEngineControlLeave(jdsp);return;
+    }
     if(LiveProgEngineConfigure(jdsp,newFs,layout.workCapacity,forceRefresh)!=LIVEPROG_RUNTIME_OK){
-        free(layout.buffer);LiveProgEngineControlLeave(jdsp);return;
+        FreeIntegerASRCHandler(&replacement[0]);FreeIntegerASRCHandler(&replacement[1]);free(layout.buffer);LiveProgEngineControlLeave(jdsp);return;
     }
     float oldFs=jdsp->fs;jdsp_lock(jdsp);
     if(jdsp->enableASRC){FreeIntegerASRCHandler(&jdsp->asrc[0]);FreeIntegerASRCHandler(&jdsp->asrc[1]);}
     commit_engine_buffers(jdsp,&layout);
     jdsp->trueSampleRate=new_sample_rate;jdsp->fs=newFs;jdsp->enableASRC=asrc;jdsp->directSampleRate=direct;
-    if(asrc){const unsigned int taps=32;
-        InitIntegerASRCHandler(&jdsp->asrc[0],(unsigned long long)newFs,(unsigned long long)new_sample_rate,taps,1,0,0);
-        InitIntegerASRCHandler(&jdsp->asrc[1],(unsigned long long)newFs,(unsigned long long)new_sample_rate,taps,1,&jdsp->asrc[0].polyphaseDecimator,&jdsp->asrc[0].polyphaseInterpolator);
-    }
+    if(asrc){jdsp->asrc[0]=replacement[0];jdsp->asrc[1]=replacement[1];}
 	if (jdsp->tubeEnabled)
 	{
 		const float pregain = jdsp->tube.pregain;

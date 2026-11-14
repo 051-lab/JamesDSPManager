@@ -16,6 +16,14 @@ extern "C" {
 		unsigned int history_length;
 		unsigned int phase_index_step;
 	} SRCResampler;
+    /* Checked preparation requires fresh destination storage. Failure releases
+     * partial resources and leaves a zero state; success transfers ownership. */
+    int psrc_generate_checked(SRCResampler*,unsigned int,unsigned int,int,double,char);
+    int psrc_clone_checked(SRCResampler*,const SRCResampler*);
+#ifdef JDSP_TEST_HOOKS
+    void PSRCFailAllocationAfterForTests(unsigned int ordinal);
+    unsigned int PSRCAllocationAttemptsForTests(void);
+#endif
 	void psrc_generate(SRCResampler* filter, unsigned int interpolation, unsigned int decimation, int tap, double cutoff_freq, char minphase);
 	void psrc_clone(SRCResampler* filterDest, SRCResampler* filterSrc);
 	unsigned int psrc_filt(SRCResampler* filter, float *x, unsigned int count, float *y);
